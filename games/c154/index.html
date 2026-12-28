@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>ゆきかきは すてる場所しだい</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Wordless Stage Progression Pictograms (Stage 1: Front of House -> Stage 2: Crossroads -> Stage 3: Whole Town) -->
+    <div id="hud-stages">
+      <!-- Stage 1: House -->
+      <div id="stage-badge-0" class="stage-badge active">
+        <svg class="stage-ring" viewBox="0 0 58 58">
+          <circle class="ring-bg" cx="29" cy="29" r="25"></circle>
+          <circle id="stage-ring-0" class="ring-fg" cx="29" cy="29" r="25"></circle>
+        </svg>
+        <svg class="stage-icon" viewBox="0 0 24 24">
+          <path d="M3 10.5L12 3l9 7.5"></path>
+          <path d="M5.5 9.5V20h13V9.5"></path>
+          <path d="M10 20v-5.5h4V20"></path>
+        </svg>
+      </div>
+
+      <!-- Stage 2: Crossroads -->
+      <div id="stage-badge-1" class="stage-badge">
+        <svg class="stage-ring" viewBox="0 0 58 58">
+          <circle class="ring-bg" cx="29" cy="29" r="25"></circle>
+          <circle id="stage-ring-1" class="ring-fg" cx="29" cy="29" r="25"></circle>
+        </svg>
+        <svg class="stage-icon" viewBox="0 0 24 24">
+          <path d="M9 3v6H3"></path>
+          <path d="M15 3v6h6"></path>
+          <path d="M3 15h6v6"></path>
+          <path d="M21 15h-6v6"></path>
+        </svg>
+      </div>
+
+      <!-- Stage 3: Whole Town -->
+      <div id="stage-badge-2" class="stage-badge">
+        <svg class="stage-ring" viewBox="0 0 58 58">
+          <circle class="ring-bg" cx="29" cy="29" r="25"></circle>
+          <circle id="stage-ring-2" class="ring-fg" cx="29" cy="29" r="25"></circle>
+        </svg>
+        <svg class="stage-icon" viewBox="0 0 24 24">
+          <path d="M2 13l5-4.5L12 13"></path>
+          <path d="M3.5 12v8h7v-8"></path>
+          <path d="M12 10.5l5-4.5 5 4.5"></path>
+          <path d="M13.5 9.5V20h7V9.5"></path>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Wordless Accumulation Pictogram Meters (Farm Kamakura / Friend's Yard Snow Mountain / Walking Snowman) -->
+    <div id="hud-accum">
+      <div id="accum-farm" class="accum-pill">
+        <div class="accum-fill"></div>
+        <svg viewBox="0 0 24 24">
+          <path d="M3 19h18"></path>
+          <path d="M5 19c0-5.5 3.1-10 7-10s7 4.5 7 10"></path>
+          <path d="M9.5 19v-3.5a2.5 2.5 0 0 1 5 0V19"></path>
+        </svg>
+      </div>
+      <div id="accum-yard" class="accum-pill">
+        <div class="accum-fill"></div>
+        <svg viewBox="0 0 24 24">
+          <path d="M3 19h18"></path>
+          <path d="M4 19l5.5-8.5 3.5 4.5 3-6 4 10"></path>
+        </svg>
+      </div>
+      <div id="accum-friend" class="accum-pill">
+        <div class="accum-fill"></div>
+        <svg viewBox="0 0 24 24">
+          <circle cx="12" cy="7.5" r="3.2"></circle>
+          <circle cx="12" cy="15.5" r="5"></circle>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Pure Icon Controls (Audio Toggle & Reset/Replay) -->
+    <div id="hud-controls">
+      <button id="btn-audio" class="icon-btn" type="button">
+        <svg id="icon-sound-on" viewBox="0 0 24 24">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path d="M18.8 5.8a9 9 0 0 1 0 12.4"></path>
+        </svg>
+        <svg id="icon-sound-off" viewBox="0 0 24 24" style="display:none;">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="22" y1="9" x2="16" y2="15"></line>
+          <line x1="16" y1="9" x2="22" y2="15"></line>
+        </svg>
+      </button>
+      <button id="btn-reset" class="icon-btn" type="button">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+          <polyline points="3 3 3 8 8 8"></polyline>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/palette_textures.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/soft_particles.js"></script>
+  <script src="js/geometries_entities.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
