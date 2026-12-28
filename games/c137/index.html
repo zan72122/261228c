@@ -1,0 +1,4667 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Chill Tile 3D</title>
+  <style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #2b3545;
+  touch-action: none;
+}
+
+#app-container {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#three-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Wordless pictorial icon HUD (zero text, zero numbers) */
+#hud-top-right {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  gap: 12px;
+  z-index: 10;
+  pointer-events: auto;
+}
+
+#hud-bottom-right {
+  position: absolute;
+  bottom: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  z-index: 10;
+  pointer-events: auto;
+}
+
+#hud-bottom-left {
+  position: absolute;
+  bottom: 18px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(34, 27, 22, 0.58);
+  border: 2px solid rgba(218, 179, 112, 0.55);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 10;
+  pointer-events: none;
+}
+
+.stage-trio {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 4px;
+}
+
+.stage-trio + .stage-trio {
+  border-left: 1.5px solid rgba(218, 179, 112, 0.35);
+  padding-left: 9px;
+}
+
+.gem-pip {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.3s, box-shadow 0.3s;
+}
+
+.gem-pip.stage-2 {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+}
+
+.gem-pip.stage-3 {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+}
+
+.gem-pip.active-current {
+  border-color: #f4d078;
+  box-shadow: 0 0 8px rgba(244, 208, 120, 0.75);
+  transform: scale(1.14);
+}
+
+.gem-pip.cleared {
+  background: radial-gradient(circle at 35% 30%, #ffe89e, #d99326 70%, #8c5310 100%);
+  border-color: #fff2be;
+  box-shadow: 0 0 10px rgba(245, 186, 66, 0.85);
+  transform: scale(1.12) rotate(12deg);
+}
+
+.icon-btn {
+  width: 54px;
+  height: 54px;
+  border-radius: 18px;
+  border: 2.5px solid rgba(235, 198, 130, 0.72);
+  background: radial-gradient(circle at 30% 25%, rgba(76, 60, 46, 0.92), rgba(36, 28, 22, 0.94));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.38), inset 0 1px 2px rgba(255, 235, 190, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s, box-shadow 0.2s;
+  touch-action: none;
+  outline: none;
+}
+
+.icon-btn:active {
+  transform: scale(0.91);
+}
+
+.icon-btn.mode-active {
+  border-color: #ffe38e;
+  box-shadow: 0 0 16px rgba(255, 211, 98, 0.72), 0 6px 16px rgba(0, 0, 0, 0.38);
+  background: radial-gradient(circle at 30% 25%, rgba(116, 86, 44, 0.95), rgba(54, 38, 20, 0.96));
+}
+
+.icon-btn svg {
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+}
+
+.palette-swatch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 24px;
+  background: rgba(36, 28, 22, 0.68);
+  border: 2px solid rgba(224, 186, 120, 0.58);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.swatch-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  border: 3px solid rgba(255, 255, 255, 0.45);
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35), inset 0 3px 6px rgba(255, 255, 255, 0.35);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s, box-shadow 0.2s;
+  touch-action: none;
+}
+
+.swatch-btn.selected {
+  transform: scale(1.18) translateY(-3px);
+  border-color: #fff6cf;
+  box-shadow: 0 0 14px rgba(255, 230, 138, 0.9), 0 6px 12px rgba(0, 0, 0, 0.4);
+}
+
+.icon-btn.sponge-alert {
+  animation: spongePulse 0.65s infinite alternate cubic-bezier(0.36, 0, 0.66, 1);
+  border-color: #7ee3ff;
+  box-shadow: 0 0 20px rgba(96, 212, 255, 0.95), 0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes spongePulse {
+  from { transform: scale(1.0) rotate(-4deg); }
+  to { transform: scale(1.16) rotate(5deg); }
+}
+
+@media (max-width: 680px) {
+  .icon-btn {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+  }
+  .swatch-btn {
+    width: 38px;
+    height: 38px;
+  }
+  #hud-bottom-left {
+    padding: 7px 10px;
+  }
+  .gem-pip {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+</style>
+</head>
+<body>
+  <div id="app-container">
+    <canvas id="three-canvas"></canvas>
+
+    <!-- Wordless Top-Right Pictorial Controls (3D Orbit Mode Toggle, Camera Viewpoint Cycle, Audio Mute) -->
+    <div id="hud-top-right">
+      <button id="btn-camera-mode" type="button" class="icon-btn" aria-label="orbit">
+        <svg viewBox="0 0 32 32" fill="none" stroke="#ffe9b3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="16" cy="16" r="6.5" />
+          <ellipse cx="16" cy="16" rx="13" ry="5.5" transform="rotate(-22 16 16)" />
+          <circle cx="25" cy="12" r="1.8" fill="#ffe9b3" />
+        </svg>
+      </button>
+
+      <button id="btn-camera-angle" type="button" class="icon-btn" aria-label="view">
+        <svg viewBox="0 0 32 32" fill="none" stroke="#ffe9b3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 13L16 6L28 13L16 20L4 13Z" />
+          <path d="M4 19L16 26L28 19" />
+        </svg>
+      </button>
+
+      <button id="btn-audio-mute" type="button" class="icon-btn" aria-label="sound">
+        <svg id="icon-sound-on" viewBox="0 0 32 32" fill="none" stroke="#ffe9b3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 12H11L18 6V26L11 20H6V12Z" fill="rgba(255,233,179,0.22)" />
+          <path d="M22 11.5C23.8 13.2 23.8 18.8 22 20.5" />
+          <path d="M25.5 8.5C28.8 12.0 28.8 20.0 25.5 23.5" />
+        </svg>
+        <svg id="icon-sound-off" style="display:none" viewBox="0 0 32 32" fill="none" stroke="#ffb39e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M6 12H11L18 6V26L11 20H6V12Z" />
+          <line x1="22" y1="12" x2="28" y2="20" />
+          <line x1="28" y1="12" x2="22" y2="20" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Wordless Bottom-Left 9-Gem Stage Progress Indicator (3 Trios: Stage 1, Stage 2, Stage 3) -->
+    <div id="hud-bottom-left">
+      <div class="stage-trio">
+        <div class="gem-pip stage-1"></div>
+        <div class="gem-pip stage-1"></div>
+        <div class="gem-pip stage-1"></div>
+      </div>
+      <div class="stage-trio">
+        <div class="gem-pip stage-2"></div>
+        <div class="gem-pip stage-2"></div>
+        <div class="gem-pip stage-2"></div>
+      </div>
+      <div class="stage-trio">
+        <div class="gem-pip stage-3"></div>
+        <div class="gem-pip stage-3"></div>
+        <div class="gem-pip stage-3"></div>
+      </div>
+    </div>
+
+    <!-- Wordless Bottom-Right Color Stone Palette & Water Wash Sponge -->
+    <div id="hud-bottom-right">
+      <div id="palette-swatch-bar" class="palette-swatch-bar"></div>
+      <button id="btn-wash-sponge" type="button" class="icon-btn" aria-label="wash">
+        <svg viewBox="0 0 32 32" fill="none" stroke="#9be7ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="14" width="20" height="11" rx="5" fill="rgba(245,204,92,0.35)" stroke="#ffe08c" />
+          <circle cx="12" cy="19.5" r="1.2" fill="#ffe08c" />
+          <circle cx="17" cy="18.5" r="1.0" fill="#ffe08c" />
+          <circle cx="21" cy="20.5" r="1.2" fill="#ffe08c" />
+          <path d="M16 4C16 4 11.5 9.2 11.5 11.5C11.5 13.8 13.5 15.2 16 15.2C18.5 15.2 20.5 13.8 20.5 11.5C20.5 9.2 16 4 16 4Z" fill="rgba(126,227,255,0.45)" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+// OKLCH Perceptual Color Space Utility & Curated Rich Ceramic Palette
+(function (global) {
+  'use strict';
+
+  function clamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+
+  function linearToSrgbChannel(c) {
+    c = clamp01(c);
+    return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1.0 / 2.4) - 0.055;
+  }
+
+  function oklchToRgb(L, C, hDeg) {
+    const hRad = (hDeg * Math.PI) / 180.0;
+    const a = C * Math.cos(hRad);
+    const b = C * Math.sin(hRad);
+
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+    return {
+      r: Math.round(linearToSrgbChannel(rLin) * 255),
+      g: Math.round(linearToSrgbChannel(gLin) * 255),
+      b: Math.round(linearToSrgbChannel(bLin) * 255)
+    };
+  }
+
+  function oklchToCss(L, C, hDeg, alpha) {
+    const rgb = oklchToRgb(L, C, hDeg);
+    if (alpha !== undefined) {
+      return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + alpha + ')';
+    }
+    return 'rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ')';
+  }
+
+  function oklchToHexInt(L, C, hDeg) {
+    const rgb = oklchToRgb(L, C, hDeg);
+    return (rgb.r << 16) | (rgb.g << 8) | rgb.b;
+  }
+
+  function oklchToHexStr(L, C, hDeg) {
+    const hex = oklchToHexInt(L, C, hDeg).toString(16).padStart(6, '0');
+    return '#' + hex;
+  }
+
+  // Rich non-pastel OKLCH palette with clear darks, saturated midtones, and warm highlights (no white blowout)
+  const GLAZE_PALETTES = [
+    {
+      id: 0,
+      name: 'VermilionTerracotta',
+      base: oklchToRgb(0.57, 0.195, 31),
+      ridge: oklchToRgb(0.73, 0.155, 48),
+      deep: oklchToRgb(0.35, 0.145, 25),
+      css: oklchToHexStr(0.57, 0.195, 31),
+      oklchSpec: 'oklch(0.57 0.195 31) / ridge oklch(0.73 0.155 48) / deep oklch(0.35 0.145 25)'
+    },
+    {
+      id: 1,
+      name: 'GoldenOchreAmber',
+      base: oklchToRgb(0.66, 0.165, 75),
+      ridge: oklchToRgb(0.79, 0.135, 86),
+      deep: oklchToRgb(0.42, 0.132, 64),
+      css: oklchToHexStr(0.66, 0.165, 75),
+      oklchSpec: 'oklch(0.66 0.165 75) / ridge oklch(0.79 0.135 86) / deep oklch(0.42 0.132 64)'
+    },
+    {
+      id: 2,
+      name: 'UltramarineCobalt',
+      base: oklchToRgb(0.49, 0.185, 258),
+      ridge: oklchToRgb(0.68, 0.145, 242),
+      deep: oklchToRgb(0.29, 0.140, 264),
+      css: oklchToHexStr(0.49, 0.185, 258),
+      oklchSpec: 'oklch(0.49 0.185 258) / ridge oklch(0.68 0.145 242) / deep oklch(0.29 0.140 264)'
+    },
+    {
+      id: 3,
+      name: 'JadeViridian',
+      base: oklchToRgb(0.55, 0.155, 166),
+      ridge: oklchToRgb(0.72, 0.130, 155),
+      deep: oklchToRgb(0.33, 0.118, 172),
+      css: oklchToHexStr(0.55, 0.155, 166),
+      oklchSpec: 'oklch(0.55 0.155 166) / ridge oklch(0.72 0.130 155) / deep oklch(0.33 0.118 172)'
+    },
+    {
+      id: 4,
+      name: 'BerryMajolicaPlum',
+      base: oklchToRgb(0.51, 0.185, 336),
+      ridge: oklchToRgb(0.70, 0.145, 346),
+      deep: oklchToRgb(0.31, 0.135, 330),
+      css: oklchToHexStr(0.51, 0.185, 336),
+      oklchSpec: 'oklch(0.51 0.185 336) / ridge oklch(0.70 0.145 346) / deep oklch(0.31 0.135 330)'
+    }
+  ];
+
+  const WORLD_COLORS = {
+    skyZenith: oklchToRgb(0.50, 0.115, 248),
+    skyMid: oklchToRgb(0.66, 0.075, 234),
+    skyHorizon: oklchToRgb(0.78, 0.048, 82),
+    fogHex: oklchToHexInt(0.75, 0.046, 82),
+    sunLightHex: oklchToHexInt(0.92, 0.035, 85),
+    hemiSkyHex: oklchToHexInt(0.74, 0.065, 240),
+    hemiGroundHex: oklchToHexInt(0.42, 0.055, 65),
+    stoneBase: oklchToRgb(0.55, 0.024, 78),
+    stoneDark: oklchToRgb(0.34, 0.022, 252),
+    stoneLight: oklchToRgb(0.67, 0.030, 82),
+    overloadMudBase: oklchToRgb(0.30, 0.045, 56),
+    overloadMudRidge: oklchToRgb(0.42, 0.055, 74),
+    overloadMudDeep: oklchToRgb(0.19, 0.032, 46)
+  };
+
+  global.OKLCH = {
+    oklchToRgb: oklchToRgb,
+    oklchToCss: oklchToCss,
+    oklchToHexInt: oklchToHexInt,
+    oklchToHexStr: oklchToHexStr,
+    GLAZE_PALETTES: GLAZE_PALETTES,
+    WORLD_COLORS: WORLD_COLORS
+  };
+})(window);
+
+</script>
+  <script>
+// Runtime Gray-Scott Reaction-Diffusion Engine (U, V Chemical Solver & 512x512 Tile Texture Synthesizer)
+// PDE:
+//   dU/dt = Du * Laplacian9(U) - U * V^2 + F * (1 - U)
+//   dV/dt = Dv * Laplacian9(V) + U * V^2 - (F + k) * V
+// Isotropic 9-point Laplacian weights: center=-1.0, cardinal=0.20, diagonal=0.05
+// Diffusion coefficients: Du = 1.0, Dv = 0.50 (equivalent to Du=0.20, Dv=0.10 in 5-point finite difference), dt = 1.0
+(function (global) {
+  'use strict';
+
+  const SIM_SIZE = 80; // 80x80 live PDE simulation grid per preset & per touched tile
+  const TEX_SIZE = 512; // 512x512 procedural texture resolution per tile
+  const DU = 1.0;
+  const DV = 0.5;
+  const DT = 1.0;
+  const STARTUP_ITERATIONS = 480;
+  const LIVE_STEP_PER_FRAME = 14;
+  const LIVE_TOTAL_ITERATIONS = 602; // 42 initial + 14 * 40 frames = 602 runtime iterations per touch
+
+  // 8 distinct ceramic porcelain spot / rosette / blossom startup parameter presets (F, k)
+  const PRESET_PARAMS = [];
+  for (let i = 0; i < 8; i++) {
+    const f = 0.0330 + i * 0.00125; // 0.03300 .. 0.04175
+    const k = 0.0614 + (i % 4) * 0.00075 + Math.floor(i / 4) * 0.00035; // 0.06140 .. 0.06400
+    PRESET_PARAMS.push({ F: Number(f.toFixed(5)), k: Number(k.toFixed(5)) });
+  }
+
+  function seededRandom(seed) {
+    let s = (seed * 1664525 + 1013904223) >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296.0;
+    };
+  }
+
+  function createSimulationGrid(seed, F, k) {
+    const N = SIM_SIZE;
+    const total = N * N;
+    const u = new Float32Array(total);
+    const v = new Float32Array(total);
+    const uNext = new Float32Array(total);
+    const vNext = new Float32Array(total);
+    u.fill(1.0);
+    v.fill(0.0);
+
+    return {
+      N: N,
+      F: F,
+      k: k,
+      u: u,
+      v: v,
+      uNext: uNext,
+      vNext: vNext,
+      iterations: 0,
+      seed: seed
+    };
+  }
+
+  function seedDroplet(grid, cx, cy, radius, rng) {
+    const N = grid.N;
+    const r2 = radius * radius;
+    for (let dy = -radius - 1; dy <= radius + 1; dy++) {
+      for (let dx = -radius - 1; dx <= radius + 1; dx++) {
+        if (dx * dx + dy * dy <= r2) {
+          const x = (Math.round(cx + dx) + N) % N;
+          const y = (Math.round(cy + dy) + N) % N;
+          const idx = y * N + x;
+          grid.u[idx] = 0.48 + (rng ? rng() * 0.06 : 0.02);
+          grid.v[idx] = 0.26 + (rng ? rng() * 0.08 : 0.03);
+        }
+      }
+    }
+  }
+
+  function seedGridInitial(grid, touchU, touchV) {
+    const N = grid.N;
+    const rng = seededRandom(grid.seed + 7919);
+    grid.u.fill(1.0);
+    grid.v.fill(0.0);
+    grid.iterations = 0;
+
+    const px = Math.floor(touchU * N);
+    const py = Math.floor(touchV * N);
+    seedDroplet(grid, px, py, 4, rng);
+
+    const count = 9 + (grid.seed % 6);
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + rng() * 0.55;
+      const dist = (0.14 + 0.31 * ((i % 3) / 2.0 + rng() * 0.25)) * N;
+      const sx = px + Math.cos(angle) * dist;
+      const sy = py + Math.sin(angle) * dist;
+      seedDroplet(grid, sx, sy, 2 + (i % 2), rng);
+    }
+  }
+
+  function stepGrayScott(grid, steps) {
+    const N = grid.N;
+    const F = grid.F;
+    const k = grid.k;
+    const Fk = F + k;
+    let u = grid.u;
+    let v = grid.v;
+    let uNext = grid.uNext;
+    let vNext = grid.vNext;
+
+    for (let s = 0; s < steps; s++) {
+      for (let y = 0; y < N; y++) {
+        const yN = ((y - 1 + N) % N) * N;
+        const yC = y * N;
+        const yS = ((y + 1) % N) * N;
+
+        for (let x = 0; x < N; x++) {
+          const xW = (x - 1 + N) % N;
+          const xE = (x + 1) % N;
+          const idx = yC + x;
+
+          const uVal = u[idx];
+          const vVal = v[idx];
+
+          const lapU =
+            0.20 * (u[yN + x] + u[yS + x] + u[yC + xW] + u[yC + xE]) +
+            0.05 * (u[yN + xW] + u[yN + xE] + u[yS + xW] + u[yS + xE]) -
+            uVal;
+
+          const lapV =
+            0.20 * (v[yN + x] + v[yS + x] + v[yC + xW] + v[yC + xE]) +
+            0.05 * (v[yN + xW] + v[yN + xE] + v[yS + xW] + v[yS + xE]) -
+            vVal;
+
+          const uvv = uVal * vVal * vVal;
+          let nu = uVal + (DU * lapU - uvv + F * (1.0 - uVal)) * DT;
+          let nv = vVal + (DV * lapV + uvv - Fk * vVal) * DT;
+
+          if (nu < 0.0) nu = 0.0;
+          else if (nu > 1.0) nu = 1.0;
+          if (nv < 0.0) nv = 0.0;
+          else if (nv > 1.0) nv = 1.0;
+
+          uNext[idx] = nu;
+          vNext[idx] = nv;
+        }
+      }
+      const tmpU = u;
+      u = uNext;
+      uNext = tmpU;
+      const tmpV = v;
+      v = vNext;
+      vNext = tmpV;
+    }
+
+    grid.u = u;
+    grid.v = v;
+    grid.uNext = uNext;
+    grid.vNext = vNext;
+    grid.iterations += steps;
+  }
+
+  const smallCanvas = document.createElement('canvas');
+  smallCanvas.width = SIM_SIZE;
+  smallCanvas.height = SIM_SIZE;
+  const smallCtx = smallCanvas.getContext('2d');
+  const smallImgData = smallCtx.createImageData(SIM_SIZE, SIM_SIZE);
+
+  function renderFieldToTileCanvas(ctx512, grid, palette, spreadProgress, touchU, touchV, stoneOverlayCanvas, mode) {
+    const N = grid.N;
+    const vArr = grid.v;
+    const uArr = grid.u;
+    const data = smallImgData.data;
+
+    const stoneBase = OKLCH.WORLD_COLORS.stoneBase;
+    const stoneDark = OKLCH.WORLD_COLORS.stoneDark;
+    const stoneLight = OKLCH.WORLD_COLORS.stoneLight;
+
+    const pal =
+      mode === 'mud'
+        ? {
+            base: OKLCH.WORLD_COLORS.overloadMudBase,
+            ridge: OKLCH.WORLD_COLORS.overloadMudRidge,
+            deep: OKLCH.WORLD_COLORS.overloadMudDeep
+          }
+        : palette;
+
+    const maxDist = 1.48;
+    const frontRadius = spreadProgress * maxDist;
+
+    for (let y = 0; y < N; y++) {
+      const ny = y / N;
+      for (let x = 0; x < N; x++) {
+        const nx = x / N;
+        const idx = y * N + x;
+        const p = idx * 4;
+
+        const vVal = vArr[idx];
+        const uVal = uArr[idx];
+        const rd = Math.min(1.0, Math.max(0.0, (vVal - 0.04) * 3.1));
+        const edgeBand = Math.min(1.0, Math.max(0.0, 1.0 - Math.abs(vVal - 0.17) * 9.5));
+
+        const stMix = 0.5 + 0.35 * (1.0 - uVal);
+        const sR = stoneDark.r * (1 - stMix) + (stoneBase.r * 0.7 + stoneLight.r * 0.3) * stMix;
+        const sG = stoneDark.g * (1 - stMix) + (stoneBase.g * 0.7 + stoneLight.g * 0.3) * stMix;
+        const sB = stoneDark.b * (1 - stMix) + (stoneBase.b * 0.7 + stoneLight.b * 0.3) * stMix;
+
+        if (!pal || spreadProgress <= 0.001) {
+          data[p] = sR;
+          data[p + 1] = sG;
+          data[p + 2] = sB;
+          data[p + 3] = 255;
+          continue;
+        }
+
+        const dx = nx - touchU;
+        const dy = ny - touchV;
+        const dist = Math.sqrt(dx * dx + dy * dy) - rd * 0.14;
+        let reveal = 1.0;
+        if (spreadProgress < 0.999) {
+          reveal = Math.min(1.0, Math.max(0.0, (frontRadius - dist) / 0.16));
+        }
+
+        let gR = pal.base.r * (1.0 - rd * 0.55) + pal.deep.r * (rd * 0.55);
+        let gG = pal.base.g * (1.0 - rd * 0.55) + pal.deep.g * (rd * 0.55);
+        let gB = pal.base.b * (1.0 - rd * 0.55) + pal.deep.b * (rd * 0.55);
+
+        const ridgeAmt = Math.min(1.0, rd * 0.75 + edgeBand * 0.45);
+        gR = gR * (1.0 - ridgeAmt) + pal.ridge.r * ridgeAmt;
+        gG = gG * (1.0 - ridgeAmt) + pal.ridge.g * ridgeAmt;
+        gB = gB * (1.0 - ridgeAmt) + pal.ridge.b * ridgeAmt;
+
+        data[p] = Math.round(sR * (1.0 - reveal) + gR * reveal);
+        data[p + 1] = Math.round(sG * (1.0 - reveal) + gG * reveal);
+        data[p + 2] = Math.round(sB * (1.0 - reveal) + gB * reveal);
+        data[p + 3] = 255;
+      }
+    }
+
+    smallCtx.putImageData(smallImgData, 0, 0);
+    ctx512.save();
+    ctx512.imageSmoothingEnabled = true;
+    ctx512.imageSmoothingQuality = 'high';
+    ctx512.drawImage(smallCanvas, 0, 0, TEX_SIZE, TEX_SIZE);
+
+    if (stoneOverlayCanvas) {
+      ctx512.globalCompositeOperation = 'multiply';
+      ctx512.globalAlpha = pal && spreadProgress > 0.1 ? 0.28 : 0.45;
+      ctx512.drawImage(stoneOverlayCanvas, 0, 0, TEX_SIZE, TEX_SIZE);
+    }
+
+    if (mode === 'locked') {
+      ctx512.globalCompositeOperation = 'source-over';
+      ctx512.globalAlpha = 1.0;
+      ctx512.strokeStyle = OKLCH.oklchToCss(0.78, 0.14, 82, 0.55);
+      ctx512.lineWidth = 14;
+      ctx512.strokeRect(7, 7, TEX_SIZE - 14, TEX_SIZE - 14);
+    }
+    ctx512.restore();
+  }
+
+  function buildStartupTilePresets() {
+    const presets = [];
+    const grainCanvas = document.createElement('canvas');
+    grainCanvas.width = TEX_SIZE;
+    grainCanvas.height = TEX_SIZE;
+    const gCtx = grainCanvas.getContext('2d');
+    gCtx.fillStyle = '#d8d4cc';
+    gCtx.fillRect(0, 0, TEX_SIZE, TEX_SIZE);
+    const rng = seededRandom(424242);
+    for (let i = 0; i < 1800; i++) {
+      const x = rng() * TEX_SIZE;
+      const y = rng() * TEX_SIZE;
+      const r = 1.2 + rng() * 5.2;
+      const shade = Math.floor(155 + rng() * 95);
+      gCtx.fillStyle = 'rgba(' + shade + ',' + shade + ',' + Math.max(0, shade - 6) + ',0.32)';
+      gCtx.beginPath();
+      gCtx.arc(x, y, r, 0, Math.PI * 2);
+      gCtx.fill();
+    }
+
+    for (let i = 0; i < PRESET_PARAMS.length; i++) {
+      const param = PRESET_PARAMS[i];
+      const grid = createSimulationGrid(1000 + i * 137, param.F, param.k);
+      seedGridInitial(grid, 0.5, 0.5);
+      stepGrayScott(grid, STARTUP_ITERATIONS);
+
+      const mapCanvas = document.createElement('canvas');
+      mapCanvas.width = TEX_SIZE;
+      mapCanvas.height = TEX_SIZE;
+      const mapCtx = mapCanvas.getContext('2d');
+      renderFieldToTileCanvas(mapCtx, grid, null, 0.0, 0.5, 0.5, grainCanvas, 'dry');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = TEX_SIZE;
+      bumpCanvas.height = TEX_SIZE;
+      const bumpCtx = bumpCanvas.getContext('2d');
+
+      const roughCanvas = document.createElement('canvas');
+      roughCanvas.width = TEX_SIZE;
+      roughCanvas.height = TEX_SIZE;
+      const roughCtx = roughCanvas.getContext('2d');
+
+      const bData = smallCtx.createImageData(SIM_SIZE, SIM_SIZE);
+      const rData = smallCtx.createImageData(SIM_SIZE, SIM_SIZE);
+      for (let idx = 0; idx < SIM_SIZE * SIM_SIZE; idx++) {
+        const p = idx * 4;
+        const vVal = grid.v[idx];
+        const rd = Math.min(1.0, Math.max(0.0, vVal * 2.8));
+        const bByte = Math.round(105 + rd * 140);
+        bData.data[p] = bByte;
+        bData.data[p + 1] = bByte;
+        bData.data[p + 2] = bByte;
+        bData.data[p + 3] = 255;
+
+        const rByte = Math.round(195 - rd * 115);
+        rData.data[p] = rByte;
+        rData.data[p + 1] = rByte;
+        rData.data[p + 2] = rByte;
+        rData.data[p + 3] = 255;
+      }
+
+      smallCtx.putImageData(bData, 0, 0);
+      bumpCtx.drawImage(smallCanvas, 0, 0, TEX_SIZE, TEX_SIZE);
+      bumpCtx.globalCompositeOperation = 'multiply';
+      bumpCtx.globalAlpha = 0.35;
+      bumpCtx.drawImage(grainCanvas, 0, 0, TEX_SIZE, TEX_SIZE);
+
+      smallCtx.putImageData(rData, 0, 0);
+      roughCtx.drawImage(smallCanvas, 0, 0, TEX_SIZE, TEX_SIZE);
+      roughCtx.globalCompositeOperation = 'screen';
+      roughCtx.globalAlpha = 0.22;
+      roughCtx.drawImage(grainCanvas, 0, 0, TEX_SIZE, TEX_SIZE);
+
+      const mapTex = new THREE.CanvasTexture(mapCanvas);
+      mapTex.encoding = THREE.sRGBEncoding;
+      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+      const roughTex = new THREE.CanvasTexture(roughCanvas);
+
+      const sharedDryMat = new THREE.MeshStandardMaterial({
+        name: 'mat_plaza_flagstone_preset_' + i,
+        map: mapTex,
+        bumpMap: bumpTex,
+        bumpScale: 0.032,
+        roughnessMap: roughTex,
+        roughness: 0.84,
+        metalness: 0.02
+      });
+
+      presets.push({
+        index: i,
+        F: param.F,
+        k: param.k,
+        grid: grid,
+        grainCanvas: grainCanvas,
+        map: mapTex,
+        bumpMap: bumpTex,
+        roughnessMap: roughTex,
+        sharedDryMat: sharedDryMat
+      });
+    }
+
+    return {
+      presets: presets,
+      grainCanvas: grainCanvas
+    };
+  }
+
+  global.GrayScottEngine = {
+    SIM_SIZE: SIM_SIZE,
+    TEX_SIZE: TEX_SIZE,
+    DU: DU,
+    DV: DV,
+    DT: DT,
+    STARTUP_ITERATIONS: STARTUP_ITERATIONS,
+    LIVE_STEP_PER_FRAME: LIVE_STEP_PER_FRAME,
+    LIVE_TOTAL_ITERATIONS: LIVE_TOTAL_ITERATIONS,
+    PRESET_PARAMS: PRESET_PARAMS,
+    createSimulationGrid: createSimulationGrid,
+    seedGridInitial: seedGridInitial,
+    stepGrayScott: stepGrayScott,
+    renderFieldToTileCanvas: renderFieldToTileCanvas,
+    buildStartupTilePresets: buildStartupTilePresets
+  };
+})(window);
+
+</script>
+  <script>
+// Procedural Canvas 2D Material Texture Generators (>= 512x512, Ground 1024x1024)
+// Every generator builds matched { map, bumpMap, roughnessMap } from the same procedural drawing,
+// plus canonical Three.js RoomEnvironment for PMREMGenerator reflections.
+(function (global) {
+  'use strict';
+
+  function rngFactory(seed) {
+    let s = (seed * 1664525 + 1013904223) >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296.0;
+    };
+  }
+
+  function makeCanvas(size) {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    return c;
+  }
+
+  function wrapTex(canvas, repeatX, repeatY, isColor) {
+    const tex = new THREE.CanvasTexture(canvas);
+    if (isColor) {
+      tex.encoding = THREE.sRGBEncoding;
+    }
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    if (repeatX > 1 || repeatY > 1) {
+      tex.repeat.set(repeatX, repeatY);
+    }
+    return tex;
+  }
+
+  // Fast Canvas2D-native derivation of bumpMap & roughnessMap from heightCanvas (avoids slow JS pixel loops!)
+  function finalizeMaterialMaps(colorCanvas, heightCanvas, roughInvert, repX, repY) {
+    const size = colorCanvas.width;
+    const bumpCanvas = makeCanvas(size);
+    const bCtx = bumpCanvas.getContext('2d');
+    bCtx.drawImage(heightCanvas, 0, 0);
+
+    const roughCanvas = makeCanvas(size);
+    const rCtx = roughCanvas.getContext('2d');
+    if (roughInvert) {
+      rCtx.fillStyle = '#ffffff';
+      rCtx.fillRect(0, 0, size, size);
+      rCtx.globalCompositeOperation = 'difference';
+      rCtx.drawImage(heightCanvas, 0, 0);
+      rCtx.globalCompositeOperation = 'source-over';
+      rCtx.fillStyle = 'rgba(128,128,128,0.18)';
+      rCtx.fillRect(0, 0, size, size);
+    } else {
+      rCtx.fillStyle = '#424242';
+      rCtx.fillRect(0, 0, size, size);
+      rCtx.globalAlpha = 0.72;
+      rCtx.drawImage(heightCanvas, 0, 0);
+      rCtx.globalAlpha = 1.0;
+    }
+
+    return {
+      map: wrapTex(colorCanvas, repX || 1, repY || 1, true),
+      bumpMap: wrapTex(bumpCanvas, repX || 1, repY || 1, false),
+      roughnessMap: wrapTex(roughCanvas, repX || 1, repY || 1, false)
+    };
+  }
+
+  // 1. Ground Cobble & Mossy Soil (1024x1024)
+  function generateGroundCobbleSoil(size, repX, repY) {
+    size = size || 1024;
+    const rng = rngFactory(10101);
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    ctx.fillStyle = OKLCH.oklchToCss(0.28, 0.032, 68);
+    ctx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#242424';
+    hCtx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 160; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const r = 20 + rng() * 56;
+      const isMoss = rng() > 0.55;
+      ctx.fillStyle = isMoss
+        ? OKLCH.oklchToCss(0.36 + rng() * 0.07, 0.078, 138, 0.45)
+        : OKLCH.oklchToCss(0.33 + rng() * 0.06, 0.038, 62, 0.45);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const rows = 14;
+    const cols = 14;
+    const cw = size / cols;
+    const ch = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const xShift = (r % 2) * (cw * 0.5);
+      for (let c = 0; c < cols; c++) {
+        const cx = ((c * cw + xShift + (rng() - 0.5) * cw * 0.22) + size) % size;
+        const cy = r * ch + ch * 0.5 + (rng() - 0.5) * ch * 0.22;
+        const rx = cw * (0.35 + rng() * 0.11);
+        const ry = ch * (0.33 + rng() * 0.11);
+        const rot = (rng() - 0.5) * 0.5;
+        const L = 0.42 + rng() * 0.14;
+        const H = 62 + rng() * 35;
+
+        const grad = ctx.createRadialGradient(cx - rx * 0.2, cy - ry * 0.2, 2, cx, cy, Math.max(rx, ry));
+        grad.addColorStop(0, OKLCH.oklchToCss(L + 0.08, 0.032, H));
+        grad.addColorStop(0.75, OKLCH.oklchToCss(L, 0.030, H));
+        grad.addColorStop(1, OKLCH.oklchToCss(L - 0.10, 0.025, H));
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        const hGrad = hCtx.createRadialGradient(cx, cy, 2, cx, cy, Math.max(rx, ry));
+        hGrad.addColorStop(0, '#e6e6e6');
+        hGrad.addColorStop(0.75, '#b0b0b0');
+        hGrad.addColorStop(1, '#303030');
+        hCtx.save();
+        hCtx.translate(cx, cy);
+        hCtx.rotate(rot);
+        hCtx.fillStyle = hGrad;
+        ctx.beginPath();
+        hCtx.beginPath();
+        hCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        hCtx.fill();
+        hCtx.restore();
+      }
+    }
+
+    for (let i = 0; i < 1400; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      ctx.fillStyle = rng() > 0.5 ? 'rgba(240,230,210,0.16)' : 'rgba(25,20,16,0.22)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    return finalizeMaterialMaps(col, hgt, true, repX || 6, repY || 6);
+  }
+
+  // 2. Warm Grained Oak Wood (512x512)
+  function generateOakWood(size, hueShift, lightnessBase) {
+    size = size || 512;
+    const rng = rngFactory(20203 + Math.round((hueShift || 0) * 10));
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    const baseL = lightnessBase || 0.44;
+    const baseH = 58 + (hueShift || 0);
+    ctx.fillStyle = OKLCH.oklchToCss(baseL, 0.082, baseH);
+    ctx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#969696';
+    hCtx.fillRect(0, 0, size, size);
+
+    const planks = 4;
+    const pw = size / planks;
+    for (let p = 0; p < planks; p++) {
+      const x0 = p * pw;
+      const pL = baseL + (rng() - 0.5) * 0.06;
+      ctx.fillStyle = OKLCH.oklchToCss(pL, 0.082, baseH + (rng() - 0.5) * 5);
+      ctx.fillRect(x0 + 2, 0, pw - 4, size);
+
+      const knotY = (0.2 + rng() * 0.6) * size;
+      const knotX = x0 + (0.25 + rng() * 0.5) * pw;
+      for (let f = 0; f < 48; f++) {
+        const fx = x0 + (f / 48) * pw;
+        const darkFiber = f % 3 === 0;
+        ctx.strokeStyle = darkFiber
+          ? OKLCH.oklchToCss(pL - 0.11, 0.072, baseH - 4, 0.48)
+          : OKLCH.oklchToCss(pL + 0.07, 0.075, baseH + 4, 0.36);
+        ctx.lineWidth = 1.4 + rng() * 1.8;
+        hCtx.strokeStyle = darkFiber ? 'rgba(60,60,60,0.45)' : 'rgba(205,205,205,0.38)';
+        hCtx.lineWidth = ctx.lineWidth;
+
+        ctx.beginPath();
+        hCtx.beginPath();
+        for (let y = 0; y <= size; y += 24) {
+          const dy = y - knotY;
+          const dx = fx - knotX;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const deflect = Math.exp(-dist / 42) * (dx >= 0 ? 10 : -10);
+          const wave = Math.sin(y * 0.025 + f * 0.35) * 2.8 + deflect;
+          if (y === 0) {
+            ctx.moveTo(fx + wave, y);
+            hCtx.moveTo(fx + wave, y);
+          } else {
+            ctx.lineTo(fx + wave, y);
+            hCtx.lineTo(fx + wave, y);
+          }
+        }
+        ctx.stroke();
+        hCtx.stroke();
+      }
+
+      ctx.fillStyle = OKLCH.oklchToCss(baseL - 0.20, 0.045, baseH - 8);
+      ctx.fillRect(x0, 0, 3, size);
+      hCtx.fillStyle = '#222222';
+      hCtx.fillRect(x0, 0, 3, size);
+    }
+
+    return finalizeMaterialMaps(col, hgt, true, 1, 1);
+  }
+
+  // 3. Weathered Mediterranean Ashlar Stone & Brick Masonry (512x512)
+  function generateAshlarMasonry(size, repX, repY) {
+    size = size || 512;
+    const rng = rngFactory(30307);
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    ctx.fillStyle = OKLCH.oklchToCss(0.34, 0.025, 72);
+    ctx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#2a2a2a';
+    hCtx.fillRect(0, 0, size, size);
+
+    const rows = 8;
+    const rh = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const cols = 4;
+      const bw = size / cols;
+      const offset = (r % 2) * (bw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const bx = c * bw + offset + 4;
+        const by = r * rh + 4;
+        const w = bw - 8;
+        const h = rh - 8;
+        const L = 0.54 + (rng() - 0.5) * 0.13;
+        const C = 0.035 + rng() * 0.035;
+        const H = 56 + rng() * 28;
+
+        ctx.fillStyle = OKLCH.oklchToCss(L, C, H);
+        ctx.fillRect(bx, by, w, h);
+        ctx.strokeStyle = OKLCH.oklchToCss(L + 0.09, C * 0.8, H + 5, 0.65);
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx + 1, by + 1, w - 2, h - 2);
+
+        const g = Math.round(150 + rng() * 75);
+        hCtx.fillStyle = 'rgb(' + g + ',' + g + ',' + g + ')';
+        hCtx.fillRect(bx, by, w, h);
+      }
+    }
+
+    for (let i = 0; i < 900; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const rad = 1 + rng() * 3.0;
+      const dark = rng() > 0.45;
+      ctx.fillStyle = dark ? 'rgba(38,30,24,0.22)' : 'rgba(245,235,215,0.18)';
+      ctx.beginPath();
+      ctx.arc(x, y, rad, 0, Math.PI * 2);
+      ctx.fill();
+      hCtx.fillStyle = dark ? 'rgba(40,40,40,0.28)' : 'rgba(235,235,235,0.2)';
+      hCtx.beginPath();
+      hCtx.arc(x, y, rad, 0, Math.PI * 2);
+      hCtx.fill();
+    }
+
+    return finalizeMaterialMaps(col, hgt, false, repX || 2, repY || 2);
+  }
+
+  // 4. Lush Botanical Foliage & Leaf Canopy (512x512)
+  function generateBotanicalFoliage(size) {
+    size = size || 512;
+    const rng = rngFactory(40409);
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    ctx.fillStyle = OKLCH.oklchToCss(0.32, 0.095, 146);
+    ctx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#303030';
+    hCtx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 480; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const rx = 9 + rng() * 17;
+      const ry = 4.5 + rng() * 9.5;
+      const ang = rng() * Math.PI * 2;
+      const L = 0.36 + (i / 480) * 0.24 + (rng() - 0.5) * 0.05;
+      const H = 134 + rng() * 24;
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      ctx.fillStyle = OKLCH.oklchToCss(L, 0.115, H);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      const lum = Math.round(70 + (i / 480) * 165);
+      hCtx.save();
+      hCtx.translate(x, y);
+      hCtx.rotate(ang);
+      hCtx.fillStyle = 'rgb(' + lum + ',' + lum + ',' + lum + ')';
+      hCtx.beginPath();
+      hCtx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+      hCtx.fill();
+      hCtx.restore();
+    }
+
+    return finalizeMaterialMaps(col, hgt, false, 2, 2);
+  }
+
+  // 5. Woven Linen Awning / Market Fabric & Cellular Sponge Weave (512x512)
+  function generateWovenLinenFabric(size, stripeHueA, stripeHueB) {
+    size = size || 512;
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    const hA = stripeHueA !== undefined ? stripeHueA : 32;
+    const hB = stripeHueB !== undefined ? stripeHueB : 84;
+
+    const stripes = 8;
+    const sw = size / stripes;
+    for (let s = 0; s < stripes; s++) {
+      const isWarm = s % 2 === 0;
+      ctx.fillStyle = isWarm ? OKLCH.oklchToCss(0.56, 0.165, hA) : OKLCH.oklchToCss(0.76, 0.048, hB);
+      ctx.fillRect(s * sw, 0, sw, size);
+    }
+
+    hCtx.fillStyle = '#787878';
+    hCtx.fillRect(0, 0, size, size);
+
+    const step = 8;
+    for (let y = 0; y < size; y += step) {
+      ctx.fillStyle = (y / step) % 2 === 0 ? 'rgba(255,248,235,0.13)' : 'rgba(35,24,16,0.14)';
+      ctx.fillRect(0, y, size, 3);
+      hCtx.fillStyle = (y / step) % 2 === 0 ? 'rgba(220,220,220,0.45)' : 'rgba(55,55,55,0.45)';
+      hCtx.fillRect(0, y, size, 3);
+    }
+    for (let x = 0; x < size; x += step) {
+      ctx.fillStyle = (x / step) % 2 === 0 ? 'rgba(255,248,235,0.11)' : 'rgba(35,24,16,0.13)';
+      ctx.fillRect(x, 0, 3, size);
+      hCtx.fillStyle = (x / step) % 2 === 0 ? 'rgba(210,210,210,0.42)' : 'rgba(60,60,60,0.42)';
+      hCtx.fillRect(x, 0, 3, size);
+    }
+
+    return finalizeMaterialMaps(col, hgt, false, 1, 1);
+  }
+
+  function generateSpongeWeave(size) {
+    size = size || 512;
+    const rng = rngFactory(55123);
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    ctx.fillStyle = OKLCH.oklchToCss(0.73, 0.145, 86);
+    ctx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#dcdcdc';
+    hCtx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 420; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const r = 3.5 + rng() * 11.5;
+      ctx.fillStyle = OKLCH.oklchToCss(0.55 + rng() * 0.12, 0.135, 78, 0.65);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      hCtx.fillStyle = 'rgba(45,45,45,0.68)';
+      hCtx.beginPath();
+      hCtx.arc(x, y, r, 0, Math.PI * 2);
+      hCtx.fill();
+    }
+
+    return finalizeMaterialMaps(col, hgt, false, 1, 1);
+  }
+
+  // 6. Brushed Aged Brass / Bronze Metal (512x512)
+  function generateBrushedAgedBrass(size) {
+    size = size || 512;
+    const rng = rngFactory(60611);
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    const grad = ctx.createLinearGradient(0, 0, size, size);
+    grad.addColorStop(0, OKLCH.oklchToCss(0.68, 0.125, 80));
+    grad.addColorStop(0.5, OKLCH.oklchToCss(0.58, 0.115, 74));
+    grad.addColorStop(1, OKLCH.oklchToCss(0.71, 0.130, 83));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    hCtx.fillStyle = '#b4b4b4';
+    hCtx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 480; i++) {
+      const y = rng() * size;
+      const bright = rng() > 0.45;
+      ctx.strokeStyle = bright ? 'rgba(255,242,195,0.18)' : 'rgba(58,42,18,0.20)';
+      ctx.lineWidth = 1.0 + rng() * 1.8;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(size, y + (rng() - 0.5) * 6);
+      ctx.stroke();
+
+      hCtx.strokeStyle = bright ? 'rgba(235,235,235,0.32)' : 'rgba(90,90,90,0.32)';
+      hCtx.lineWidth = ctx.lineWidth;
+      hCtx.beginPath();
+      hCtx.moveTo(0, y);
+      hCtx.lineTo(size, y);
+      hCtx.stroke();
+    }
+
+    return finalizeMaterialMaps(col, hgt, true, 1, 1);
+  }
+
+  // 7. Sparkling Caustic Fountain Water (512x512)
+  function generateCausticRippleWater(size) {
+    size = size || 512;
+    const rng = rngFactory(70717);
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    ctx.fillStyle = OKLCH.oklchToCss(0.53, 0.125, 222);
+    ctx.fillRect(0, 0, size, size);
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 48; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const r = 18 + rng() * 95;
+      ctx.strokeStyle = OKLCH.oklchToCss(0.76, 0.095, 210, 0.34);
+      ctx.lineWidth = 2.5 + rng() * 3.5;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      hCtx.strokeStyle = 'rgba(240,240,240,0.45)';
+      hCtx.lineWidth = ctx.lineWidth;
+      hCtx.beginPath();
+      hCtx.arc(x, y, r, 0, Math.PI * 2);
+      hCtx.stroke();
+    }
+
+    return finalizeMaterialMaps(col, hgt, true, 2, 2);
+  }
+
+  // 8. Majolica Ceramic Glaze Texture (512x512)
+  function generateMajolicaCeramic(size, primaryLCH, accentLCH, spotDensity) {
+    size = size || 512;
+    const rng = rngFactory(80819 + Math.round(primaryLCH[2] * 7 + primaryLCH[0] * 100));
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    const grad = ctx.createLinearGradient(0, 0, 0, size);
+    grad.addColorStop(0, OKLCH.oklchToCss(Math.min(0.86, primaryLCH[0] + 0.09), primaryLCH[1] * 0.9, primaryLCH[2]));
+    grad.addColorStop(0.55, OKLCH.oklchToCss(primaryLCH[0], primaryLCH[1], primaryLCH[2]));
+    grad.addColorStop(1, OKLCH.oklchToCss(Math.max(0.16, primaryLCH[0] - 0.13), primaryLCH[1] * 0.85, primaryLCH[2]));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    hCtx.fillStyle = '#c8c8c8';
+    hCtx.fillRect(0, 0, size, size);
+
+    const spots = spotDensity !== undefined ? spotDensity : 72;
+    for (let i = 0; i < spots; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      const r = 6 + rng() * 18;
+      ctx.fillStyle = OKLCH.oklchToCss(accentLCH[0], accentLCH[1], accentLCH[2], 0.52);
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = OKLCH.oklchToCss(Math.min(0.88, accentLCH[0] + 0.1), accentLCH[1] * 0.7, accentLCH[2], 0.55);
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      hCtx.fillStyle = 'rgba(248,248,248,0.55)';
+      hCtx.beginPath();
+      hCtx.arc(x, y, r, 0, Math.PI * 2);
+      hCtx.fill();
+    }
+
+    for (let i = 0; i < 480; i++) {
+      const x = rng() * size;
+      const y = rng() * size;
+      ctx.fillStyle = rng() > 0.5 ? 'rgba(255,245,230,0.15)' : 'rgba(40,28,20,0.16)';
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    return finalizeMaterialMaps(col, hgt, true, 1, 1);
+  }
+
+  // 9. Sky Atmosphere Gradient Dome (512x512)
+  function generateSkyDome(size) {
+    size = size || 512;
+    const rng = rngFactory(90931);
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    const grad = ctx.createLinearGradient(0, 0, 0, size);
+    grad.addColorStop(0.0, OKLCH.oklchToCss(0.48, 0.120, 250));
+    grad.addColorStop(0.36, OKLCH.oklchToCss(0.64, 0.082, 236));
+    grad.addColorStop(0.54, OKLCH.oklchToCss(0.77, 0.048, 84));
+    grad.addColorStop(1.0, OKLCH.oklchToCss(0.72, 0.044, 78));
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    hCtx.fillStyle = '#808080';
+    hCtx.fillRect(0, 0, size, size);
+
+    for (let i = 0; i < 36; i++) {
+      const x = rng() * size;
+      const y = (0.14 + rng() * 0.34) * size;
+      const rx = 32 + rng() * 75;
+      const ry = 5 + rng() * 13;
+      ctx.fillStyle = OKLCH.oklchToCss(0.86, 0.025, 85, 0.16);
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, (rng() - 0.5) * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return finalizeMaterialMaps(col, hgt, false, 1, 1);
+  }
+
+  // 10. Grounded Radial Contact Shadow AO Decal (512x512)
+  function generateContactShadowAO(size) {
+    size = size || 512;
+    const col = makeCanvas(size);
+    const hgt = makeCanvas(size);
+    const ctx = col.getContext('2d');
+    const hCtx = hgt.getContext('2d');
+
+    ctx.clearRect(0, 0, size, size);
+    const half = size * 0.5;
+    const grad = ctx.createRadialGradient(half, half, size * 0.04, half, half, half * 0.96);
+    grad.addColorStop(0.0, 'rgba(18, 14, 10, 0.62)');
+    grad.addColorStop(0.48, 'rgba(22, 17, 12, 0.30)');
+    grad.addColorStop(1.0, 'rgba(22, 17, 12, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    hCtx.fillStyle = '#404040';
+    hCtx.fillRect(0, 0, size, size);
+
+    const mapTex = new THREE.CanvasTexture(col);
+    mapTex.encoding = THREE.sRGBEncoding;
+    const bumpTex = new THREE.CanvasTexture(hgt);
+    const roughTex = new THREE.CanvasTexture(hgt);
+    return { map: mapTex, bumpMap: bumpTex, roughnessMap: roughTex };
+  }
+
+  // Canonical Three.js RoomEnvironment Scene for PMREMGenerator IBL reflections
+  function createRoomEnvironmentScene(envTexSet) {
+    if (THREE.RoomEnvironment) {
+      return new THREE.RoomEnvironment();
+    }
+    const scene = new THREE.Scene();
+    const geometry = new THREE.BoxGeometry();
+
+    const roomMaterial = new THREE.MeshStandardMaterial({
+      name: 'mat_pmrem_room_env',
+      side: THREE.BackSide,
+      color: 0xd8d2c8,
+      map: envTexSet.map,
+      bumpMap: envTexSet.bumpMap,
+      roughnessMap: envTexSet.roughnessMap,
+      roughness: 0.85,
+      metalness: 0.0
+    });
+
+    const mainLight = new THREE.PointLight(0xfff6e5, 90, 28, 2);
+    mainLight.position.set(0.4, 16.0, 0.3);
+    scene.add(mainLight);
+
+    const room = new THREE.Mesh(geometry, roomMaterial);
+    room.position.set(-0.75, 13.2, 0.25);
+    room.scale.set(31.5, 28.5, 31.5);
+    scene.add(room);
+
+    function addLightPanel(x, y, z, sx, sy, sz, hex, intensity) {
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(intensity) });
+      const panel = new THREE.Mesh(geometry, mat);
+      panel.position.set(x, y, z);
+      panel.scale.set(sx, sy, sz);
+      scene.add(panel);
+    }
+
+    addLightPanel(-10.9, 15.5, 0.5, 0.1, 6.0, 6.0, 0xfff3dc, 3.2);
+    addLightPanel(10.5, 15.0, 0.0, 0.1, 6.0, 6.0, 0xd8ecff, 2.6);
+    addLightPanel(0.0, 20.0, -10.5, 8.0, 5.0, 0.1, 0xfff8ea, 3.0);
+    addLightPanel(1.5, 26.5, 0.5, 9.0, 0.1, 9.0, 0xffffff, 3.6);
+
+    return scene;
+  }
+
+  global.ProceduralTextures = {
+    generateGroundCobbleSoil: generateGroundCobbleSoil,
+    generateOakWood: generateOakWood,
+    generateAshlarMasonry: generateAshlarMasonry,
+    generateBotanicalFoliage: generateBotanicalFoliage,
+    generateWovenLinenFabric: generateWovenLinenFabric,
+    generateSpongeWeave: generateSpongeWeave,
+    generateBrushedAgedBrass: generateBrushedAgedBrass,
+    generateCausticRippleWater: generateCausticRippleWater,
+    generateMajolicaCeramic: generateMajolicaCeramic,
+    generateSkyDome: generateSkyDome,
+    generateContactShadowAO: generateContactShadowAO,
+    createRoomEnvironmentScene: createRoomEnvironmentScene
+  };
+})(window);
+
+</script>
+  <script>
+// Procedural Web Audio API Sound Synthesizer (Zero external sound files, unlocked on first gesture)
+(function (global) {
+  'use strict';
+
+  let ctx = null;
+  let muted = false;
+  const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+
+  function ensureContext() {
+    if (!ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (AudioCtx) {
+        ctx = new AudioCtx();
+      }
+    }
+    if (ctx && ctx.state === 'suspended') {
+      ctx.resume().catch(function () {});
+    }
+    return ctx;
+  }
+
+  function setMuted(flag) {
+    muted = !!flag;
+    return muted;
+  }
+
+  function isMuted() {
+    return muted;
+  }
+
+  function playTileTap(stepIndex, colorId) {
+    const ac = ensureContext();
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    const baseFreq = PENTATONIC[Math.abs(stepIndex) % PENTATONIC.length] * (1.0 + (colorId || 0) * 0.025);
+
+    // Warm ceramic marimba chime + soft reaction-diffusion fizz harmonic
+    const osc = ac.createOscillator();
+    const osc2 = ac.createOscillator();
+    const gain = ac.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.015, now + 0.14);
+
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(baseFreq * 2.0, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.16, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
+
+    osc.connect(gain);
+    osc2.connect(gain);
+    gain.connect(ac.destination);
+
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.25);
+    osc2.stop(now + 0.14);
+  }
+
+  function playTileUnpaint() {
+    const ac = ensureContext();
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(440, now);
+    osc.frequency.exponentialRampToValueAtTime(310, now + 0.12);
+    gain.gain.setValueAtTime(0.10, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
+  function playSwatchSwitch(colorId) {
+    const ac = ensureContext();
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    const f = 620 + (colorId || 0) * 75;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f, now);
+    osc.frequency.exponentialRampToValueAtTime(f * 1.25, now + 0.09);
+    gain.gain.setValueAtTime(0.12, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  function playTileuBirth(scaleFactor, chibiCount) {
+    const ac = ensureContext();
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach(function (freq, idx) {
+      const t = now + idx * 0.075;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq / Math.max(0.8, Math.min(1.3, scaleFactor || 1.0)), t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.06, t + 0.22);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.16, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.30);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.32);
+    });
+
+    // Comical bouncy boing chirp for main Tileu + high squeaks for chibi followers
+    const totalPops = 1 + Math.min(4, chibiCount || 0);
+    for (let c = 0; c < totalPops; c++) {
+      const t = now + 0.28 + c * 0.09;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      const pitch = c === 0 ? 380 / (scaleFactor || 1.0) : 760 + c * 90;
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(pitch, t);
+      osc.frequency.exponentialRampToValueAtTime(pitch * 1.85, t + 0.14);
+      gain.gain.setValueAtTime(0.15, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.17);
+    }
+  }
+
+  function playCreatureCheer(isChibi) {
+    const ac = ensureContext();
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    const base = isChibi ? 840 : 490;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.18, now + 0.18);
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.20);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.21);
+  }
+
+  function playOverloadBubble() {
+    const ac = ensureContext();
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    // Comical cartoon mud-blub-blub sound
+    [220, 185, 250].forEach(function (f, i) {
+      const t = now + i * 0.09;
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.55, t + 0.075);
+      gain.gain.setValueAtTime(0.14, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(t);
+      osc.stop(t + 0.09);
+    });
+  }
+
+  function playSpongeSplash() {
+    const ac = ensureContext();
+    if (!ac || muted) return;
+    const now = ac.currentTime;
+    // Gentle filtered noise splash + clean bell sparkle
+    const bufferSize = Math.floor(ac.sampleRate * 0.22);
+    const buffer = ac.createBuffer(1, bufferSize, ac.sampleRate);
+    const ch = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+    }
+    const noise = ac.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ac.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1100, now);
+    filter.Q.value = 1.6;
+    const gain = ac.createGain();
+    gain.gain.setValueAtTime(0.15, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(ac.destination);
+    noise.start(now);
+
+    const bell = ac.createOscillator();
+    const bGain = ac.createGain();
+    bell.type = 'sine';
+    bell.frequency.setValueAtTime(987.77, now + 0.06);
+    bGain.gain.setValueAtTime(0.09, now + 0.06);
+    bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    bell.connect(bGain);
+    bGain.connect(ac.destination);
+    bell.start(now + 0.06);
+    bell.stop(now + 0.26);
+  }
+
+  global.SoundFX = {
+    ensureContext: ensureContext,
+    setMuted: setMuted,
+    isMuted: isMuted,
+    playTileTap: playTileTap,
+    playTileUnpaint: playTileUnpaint,
+    playSwatchSwitch: playSwatchSwitch,
+    playTileuBirth: playTileuBirth,
+    playCreatureCheer: playCreatureCheer,
+    playOverloadBubble: playOverloadBubble,
+    playSpongeSplash: playSpongeSplash
+  };
+})(window);
+
+</script>
+  <script>
+// 3D Comical Stoneware Creature "タイルゥ" (Tileu) & "ちびタイルゥ" (ChibiTileu) Module
+// Built with smooth high-segment LatheGeometry / SphereGeometry / TorusGeometry (no raw boxes, >=24 segments)
+// Morphology, color glaze, expression, scale, and chibi follower count reflect:
+//   1) Which tile was touched first (originType: NORTH_CREST, WEST_SWIRL, EAST_BLOSSOM, CENTER_CROWN)
+//   2) Extra touched tiles (adjacent extra tiles grow body scale; separate extra clusters spawn ChibiTileu followers)
+(function (global) {
+  'use strict';
+
+  let sharedGeos = null;
+
+  function ensureGeometries() {
+    if (sharedGeos) return sharedGeos;
+
+    // Plump adorable ceramic mochi-pot body via 32-segment LatheGeometry
+    const bodyPts = [];
+    const steps = 22;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps; // 0 bottom -> 1 top
+      const angle = t * Math.PI;
+      // Wide lower belly tapering to a gentle rounded dome
+      const belly = Math.sin(angle) * (0.48 - 0.11 * t + 0.07 * Math.sin(t * Math.PI * 2));
+      const r = i === 0 || i === steps ? 0.001 : Math.max(0.02, belly);
+      const y = 0.08 + t * 0.68;
+      bodyPts.push(new THREE.Vector2(r, y));
+    }
+    const bodyLathe = new THREE.LatheGeometry(bodyPts, 32);
+
+    // Finial sprout-bud crest (NORTH_CREST)
+    const sproutPts = [
+      new THREE.Vector2(0.001, 0.0),
+      new THREE.Vector2(0.11, 0.04),
+      new THREE.Vector2(0.07, 0.15),
+      new THREE.Vector2(0.13, 0.25),
+      new THREE.Vector2(0.05, 0.34),
+      new THREE.Vector2(0.001, 0.38)
+    ];
+    const sproutLathe = new THREE.LatheGeometry(sproutPts, 28);
+
+    // Two-tier pottery crown lid (CENTER_CROWN)
+    const crownPts = [
+      new THREE.Vector2(0.001, 0.0),
+      new THREE.Vector2(0.18, 0.02),
+      new THREE.Vector2(0.21, 0.08),
+      new THREE.Vector2(0.13, 0.12),
+      new THREE.Vector2(0.16, 0.20),
+      new THREE.Vector2(0.07, 0.24),
+      new THREE.Vector2(0.09, 0.30),
+      new THREE.Vector2(0.001, 0.33)
+    ];
+    const crownLathe = new THREE.LatheGeometry(crownPts, 28);
+
+    const footGeo = new THREE.SphereGeometry(0.115, 26, 20);
+    footGeo.scale(1.1, 0.68, 1.35);
+
+    const eyeWhiteGeo = new THREE.SphereGeometry(0.092, 26, 20);
+    eyeWhiteGeo.scale(1.0, 1.08, 0.62);
+
+    const pupilGeo = new THREE.SphereGeometry(0.052, 24, 18);
+    pupilGeo.scale(1.0, 1.05, 0.58);
+
+    const glintGeo = new THREE.SphereGeometry(0.022, 24, 16);
+
+    const cheekGeo = new THREE.SphereGeometry(0.062, 24, 18);
+    cheekGeo.scale(1.15, 0.72, 0.5);
+
+    const earHandleGeo = new THREE.TorusGeometry(0.12, 0.036, 18, 28);
+    const petalGeo = new THREE.SphereGeometry(0.085, 24, 18);
+    petalGeo.scale(1.2, 0.45, 0.85);
+
+    const bellyBandGeo = new THREE.TorusGeometry(0.435, 0.042, 18, 32);
+    bellyBandGeo.rotateX(Math.PI * 0.5);
+
+    const aoPlaneGeo = new THREE.PlaneGeometry(1.35, 1.35);
+    aoPlaneGeo.rotateX(-Math.PI * 0.5);
+
+    sharedGeos = {
+      bodyLathe: bodyLathe,
+      sproutLathe: sproutLathe,
+      crownLathe: crownLathe,
+      footGeo: footGeo,
+      eyeWhiteGeo: eyeWhiteGeo,
+      pupilGeo: pupilGeo,
+      glintGeo: glintGeo,
+      cheekGeo: cheekGeo,
+      earHandleGeo: earHandleGeo,
+      petalGeo: petalGeo,
+      bellyBandGeo: bellyBandGeo,
+      aoPlaneGeo: aoPlaneGeo
+    };
+    return sharedGeos;
+  }
+
+  function createSingleTileuMesh(spec, matBank) {
+    const geos = ensureGeometries();
+    const root = new THREE.Group();
+    const animRig = new THREE.Group();
+    root.add(animRig);
+
+    const primaryMat = matBank.getCeramicGlazeMaterial(spec.primaryColorId, spec.originType);
+    const accentMat = matBank.getCeramicGlazeMaterial(spec.secondaryColorId, 'ACCENT');
+
+    // Main Lathe ceramic body
+    const body = new THREE.Mesh(geos.bodyLathe, primaryMat);
+    body.castShadow = true;
+    body.receiveShadow = true;
+    body.userData.creatureRef = spec;
+    animRig.add(body);
+
+    // Secondary glaze belly ring when 2-color or extra tiles absorbed
+    if (spec.hasBellyBand) {
+      const band = new THREE.Mesh(geos.bellyBandGeo, accentMat);
+      band.position.y = 0.34;
+      band.castShadow = true;
+      band.userData.creatureRef = spec;
+      animRig.add(band);
+    }
+
+    // Two stubby comical feet
+    const leftFoot = new THREE.Mesh(geos.footGeo, accentMat);
+    leftFoot.position.set(-0.18, 0.075, 0.06);
+    leftFoot.castShadow = true;
+    leftFoot.userData.creatureRef = spec;
+    animRig.add(leftFoot);
+
+    const rightFoot = new THREE.Mesh(geos.footGeo, accentMat);
+    rightFoot.position.set(0.18, 0.075, 0.06);
+    rightFoot.castShadow = true;
+    rightFoot.userData.creatureRef = spec;
+    animRig.add(rightFoot);
+
+    // Origin-dependent head sculpture & comical face expression!
+    if (spec.originType === 'NORTH_CREST') {
+      const crest = new THREE.Mesh(geos.sproutLathe, matBank.brassMat);
+      crest.position.y = 0.74;
+      crest.castShadow = true;
+      animRig.add(crest);
+    } else if (spec.originType === 'WEST_SWIRL') {
+      const earL = new THREE.Mesh(geos.earHandleGeo, accentMat);
+      earL.position.set(-0.42, 0.46, 0.0);
+      earL.rotation.y = Math.PI * 0.1;
+      earL.castShadow = true;
+      animRig.add(earL);
+      const earR = new THREE.Mesh(geos.earHandleGeo, accentMat);
+      earR.position.set(0.42, 0.46, 0.0);
+      earR.rotation.y = -Math.PI * 0.1;
+      earR.castShadow = true;
+      animRig.add(earR);
+    } else if (spec.originType === 'EAST_BLOSSOM') {
+      for (let p = 0; p < 5; p++) {
+        const ang = (p / 5) * Math.PI * 2;
+        const petal = new THREE.Mesh(geos.petalGeo, accentMat);
+        petal.position.set(Math.cos(ang) * 0.14, 0.75, Math.sin(ang) * 0.14);
+        petal.rotation.y = -ang;
+        petal.castShadow = true;
+        animRig.add(petal);
+      }
+      const centerBud = new THREE.Mesh(geos.cheekGeo, matBank.brassMat);
+      centerBud.position.set(0, 0.78, 0);
+      animRig.add(centerBud);
+    } else {
+      // CENTER_CROWN
+      const crown = new THREE.Mesh(geos.crownLathe, matBank.brassMat);
+      crown.position.y = 0.73;
+      crown.castShadow = true;
+      animRig.add(crown);
+    }
+
+    // Big expressive comical eyes
+    const eyeSpread = 0.165;
+    const eyeY = 0.50;
+    const eyeZ = 0.39;
+    [-1, 1].forEach(function (side, idx) {
+      const ew = new THREE.Mesh(geos.eyeWhiteGeo, matBank.porcelainWhiteMat);
+      ew.position.set(side * eyeSpread, eyeY, eyeZ);
+      ew.rotation.y = side * 0.22;
+      if (spec.originType === 'NORTH_CREST') {
+        ew.scale.set(1.06, 0.85, 0.65); // cheerful squinting happy eyes
+      } else if (spec.originType === 'EAST_BLOSSOM' && idx === 1) {
+        ew.scale.set(1.12, 0.45, 0.65); // playful wink!
+      }
+      ew.userData.creatureRef = spec;
+      animRig.add(ew);
+
+      const pup = new THREE.Mesh(geos.pupilGeo, matBank.obsidianEyeMat);
+      pup.position.set(side * (eyeSpread + 0.01), eyeY + 0.005, eyeZ + 0.042);
+      pup.rotation.y = side * 0.22;
+      if (spec.originType === 'EAST_BLOSSOM' && idx === 1) {
+        pup.scale.set(0.9, 0.35, 0.5);
+      }
+      animRig.add(pup);
+
+      const glint = new THREE.Mesh(geos.glintGeo, matBank.porcelainWhiteMat);
+      glint.position.set(side * eyeSpread + 0.025, eyeY + 0.032, eyeZ + 0.066);
+      animRig.add(glint);
+
+      const cheek = new THREE.Mesh(geos.cheekGeo, matBank.blushCoralMat);
+      cheek.position.set(side * 0.255, eyeY - 0.095, eyeZ - 0.04);
+      cheek.rotation.y = side * 0.38;
+      animRig.add(cheek);
+    });
+
+    // Grounded Contact Shadow AO Decal
+    const aoShadow = new THREE.Mesh(geos.aoPlaneGeo, matBank.contactShadowMat);
+    aoShadow.position.y = 0.022;
+    aoShadow.renderOrder = 2;
+
+    return {
+      root: root,
+      animRig: animRig,
+      leftFoot: leftFoot,
+      rightFoot: rightFoot,
+      aoShadow: aoShadow
+    };
+  }
+
+  function createTileuManager(scene, matBank, onCreatureSettled) {
+    const creatures = [];
+
+    function pickPromenadeSlot(index) {
+      // Arrange gathered Tileu in a lively sunny horseshoe arc around the plaza & fountain
+      const totalSlots = 22;
+      const slot = index % totalSlots;
+      const ring = Math.floor(index / totalSlots);
+      const t = slot / (totalSlots - 1); // 0..1
+      // Arc from left-front (-Math.PI*0.78) around the back fountain (-Math.PI*0.5) to right-front (-Math.PI*0.22) and side walkways
+      const angle = Math.PI * (0.18 + t * 1.64);
+      const radiusX = 7.2 + ring * 1.15 + (slot % 2) * 0.38;
+      const radiusZ = 5.4 + ring * 1.05 + ((slot + 1) % 2) * 0.35;
+      let tx = Math.cos(angle) * radiusX;
+      let tz = -Math.sin(angle) * radiusZ - 0.4;
+      // Keep front easel & palette clear (z > 4.2, x in [-5, 5])
+      if (tz > 3.9 && Math.abs(tx) < 5.6) {
+        tx = tx < 0 ? -6.3 - (slot % 3) * 0.5 : 6.3 + (slot % 3) * 0.5;
+      }
+      return { x: tx, z: tz };
+    }
+
+    function spawnFlock(spawnOptions) {
+      const idx = creatures.length;
+      const homeSlot = pickPromenadeSlot(idx);
+
+      const leaderSpec = {
+        id: 'tileu_' + idx,
+        isChibi: false,
+        originType: spawnOptions.originType || 'CENTER_CROWN',
+        primaryColorId: spawnOptions.primaryColorId,
+        secondaryColorId: spawnOptions.secondaryColorId !== undefined ? spawnOptions.secondaryColorId : spawnOptions.primaryColorId,
+        hasBellyBand: spawnOptions.hasBellyBand || spawnOptions.primaryColorId !== spawnOptions.secondaryColorId,
+        baseScale: spawnOptions.scale || 1.0,
+        state: 'BIRTH_LEAP',
+        timer: 0,
+        hopBoost: 0,
+        startPos: { x: spawnOptions.x, z: spawnOptions.z },
+        homePos: homeSlot,
+        pos: { x: spawnOptions.x, y: 0.12, z: spawnOptions.z },
+        facing: 0,
+        phase: idx * 1.37,
+        followers: []
+      };
+
+      const built = createSingleTileuMesh(leaderSpec, matBank);
+      built.root.position.set(leaderSpec.pos.x, leaderSpec.pos.y, leaderSpec.pos.z);
+      built.animRig.scale.setScalar(0.05);
+      built.aoShadow.position.set(leaderSpec.pos.x, 0.022, leaderSpec.pos.z);
+      scene.add(built.root);
+      scene.add(built.aoShadow);
+
+      leaderSpec.mesh = built;
+      creatures.push(leaderSpec);
+
+      // Spawn ChibiTileu companions for disconnected extra painted clusters!
+      const extraSpecs = spawnOptions.chibiClusters || [];
+      extraSpecs.forEach(function (chCluster, cIdx) {
+        const chibiSpec = {
+          id: 'chibi_' + idx + '_' + cIdx,
+          isChibi: true,
+          leader: leaderSpec,
+          followRank: cIdx + 1,
+          originType: cIdx % 2 === 0 ? 'NORTH_CREST' : 'EAST_BLOSSOM',
+          primaryColorId: chCluster.colorId,
+          secondaryColorId: spawnOptions.primaryColorId,
+          hasBellyBand: false,
+          baseScale: Math.min(0.72, 0.48 + chCluster.size * 0.07),
+          state: 'BIRTH_LEAP',
+          timer: -0.08 * (cIdx + 1),
+          hopBoost: 0,
+          startPos: { x: chCluster.x, z: chCluster.z },
+          homePos: {
+            x: homeSlot.x + Math.cos(idx + cIdx * 1.9) * (0.85 + cIdx * 0.42),
+            z: homeSlot.z + Math.sin(idx + cIdx * 1.9) * (0.85 + cIdx * 0.42)
+          },
+          pos: { x: chCluster.x, y: 0.12, z: chCluster.z },
+          facing: 0,
+          phase: idx * 2.1 + cIdx * 1.4
+        };
+
+        const cBuilt = createSingleTileuMesh(chibiSpec, matBank);
+        cBuilt.root.position.set(chibiSpec.pos.x, chibiSpec.pos.y, chibiSpec.pos.z);
+        cBuilt.animRig.scale.setScalar(0.05);
+        cBuilt.aoShadow.position.set(chibiSpec.pos.x, 0.022, chibiSpec.pos.z);
+        scene.add(cBuilt.root);
+        scene.add(cBuilt.aoShadow);
+
+        chibiSpec.mesh = cBuilt;
+        leaderSpec.followers.push(chibiSpec);
+        creatures.push(chibiSpec);
+      });
+
+      return leaderSpec;
+    }
+
+    function triggerNeighborGreetWave(arrivedCreature) {
+      creatures.forEach(function (other) {
+        if (other === arrivedCreature || other.state !== 'ARRIVED_AT_PLAZA_RING') return;
+        const dx = other.pos.x - arrivedCreature.pos.x;
+        const dz = other.pos.z - arrivedCreature.pos.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist < 4.2) {
+          other.hopBoost = Math.max(other.hopBoost, 0.85 - dist * 0.12);
+          other.greetDelay = dist * 0.08;
+        }
+      });
+    }
+
+    function tapCreature(creature) {
+      if (!creature) return false;
+      creature.hopBoost = 1.15;
+      SoundFX.playCreatureCheer(creature.isChibi);
+      // If leader has chibi followers, propagate sequential parade wave to followers!
+      if (creature.followers && creature.followers.length > 0) {
+        creature.followers.forEach(function (ch, idx) {
+          ch.greetDelay = 0.10 * (idx + 1);
+          ch.pendingHop = 1.1;
+        });
+      }
+      return true;
+    }
+
+    function update(dt, elapsed) {
+      for (let i = 0; i < creatures.length; i++) {
+        const c = creatures[i];
+        c.timer += dt;
+        if (c.timer < 0) continue;
+
+        if (c.greetDelay !== undefined && c.greetDelay > 0) {
+          c.greetDelay -= dt;
+          if (c.greetDelay <= 0 && c.pendingHop) {
+            c.hopBoost = Math.max(c.hopBoost, c.pendingHop);
+            c.pendingHop = 0;
+          }
+        }
+
+        const rig = c.mesh.animRig;
+        const s = c.baseScale;
+
+        if (c.state === 'BIRTH_LEAP') {
+          const dur = 0.82;
+          const p = Math.min(1.0, c.timer / dur);
+          const popScale = p < 0.35 ? (p / 0.35) * 1.22 : 1.22 - ((p - 0.35) / 0.65) * 0.22;
+          const jumpArc = Math.sin(p * Math.PI) * (1.55 * Math.sqrt(s));
+          c.pos.y = 0.08 + jumpArc;
+          rig.scale.set(
+            s * popScale * (1.0 - 0.12 * Math.sin(p * Math.PI)),
+            s * popScale * (1.0 + 0.16 * Math.sin(p * Math.PI)),
+            s * popScale * (1.0 - 0.12 * Math.sin(p * Math.PI))
+          );
+          c.facing += dt * 4.8 * (1.0 - p);
+          if (p >= 1.0) {
+            c.state = 'WALKING_TO_RING';
+            c.timer = 0;
+          }
+        } else if (c.state === 'WALKING_TO_RING') {
+          const dx = c.homePos.x - c.pos.x;
+          const dz = c.homePos.z - c.pos.z;
+          const dist = Math.sqrt(dx * dx + dz * dz);
+          const speed = c.isChibi ? 2.65 : 2.35;
+          if (dist > 0.12) {
+            const step = Math.min(dist, speed * dt);
+            c.pos.x += (dx / dist) * step;
+            c.pos.z += (dz / dist) * step;
+            c.facing = Math.atan2(dx, dz);
+            const stride = elapsed * 13.0 + c.phase;
+            c.pos.y = 0.06 + Math.abs(Math.sin(stride)) * 0.22 * s;
+            c.mesh.leftFoot.position.z = 0.06 + Math.sin(stride) * 0.12;
+            c.mesh.rightFoot.position.z = 0.06 - Math.sin(stride) * 0.12;
+            const squash = 1.0 + Math.sin(stride * 2) * 0.08;
+            rig.scale.set(s / Math.sqrt(squash), s * squash, s / Math.sqrt(squash));
+          } else {
+            c.state = 'ARRIVED_AT_PLAZA_RING';
+            c.pos.x = c.homePos.x;
+            c.pos.z = c.homePos.z;
+            c.facing = Math.atan2(-c.pos.x, -c.pos.z);
+            c.hopBoost = 0.7;
+            triggerNeighborGreetWave(c);
+            if (!c.isChibi && onCreatureSettled) {
+              onCreatureSettled(c, creatures.length);
+            }
+          }
+        } else {
+          // ARRIVED_AT_PLAZA_RING: joyful idle breathing, looking toward center, & interactive hop waves
+          const idleBob = Math.sin(elapsed * 3.1 + c.phase) * 0.04;
+          let hopY = 0;
+          if (c.hopBoost > 0.01) {
+            hopY = Math.abs(Math.sin(elapsed * 12.5 + c.phase)) * c.hopBoost * 0.52;
+            c.hopBoost = Math.max(0, c.hopBoost - dt * 1.45);
+          }
+          c.pos.y = 0.05 + Math.max(0, idleBob) + hopY;
+          const lookSway = Math.sin(elapsed * 1.4 + c.phase) * 0.28;
+          c.facing = Math.atan2(-c.pos.x, -c.pos.z) + lookSway;
+          const squash = 1.0 + idleBob * 0.9 + hopY * 0.32;
+          rig.scale.set(s / Math.sqrt(squash), s * squash, s / Math.sqrt(squash));
+          c.mesh.leftFoot.position.z = 0.06;
+          c.mesh.rightFoot.position.z = 0.06;
+        }
+
+        c.mesh.root.position.set(c.pos.x, c.pos.y, c.pos.z);
+        c.mesh.root.rotation.y = c.facing;
+
+        // Contact shadow follows ground (x, z) and softens with jump height
+        const shadowScale = s * Math.max(0.45, 1.05 - c.pos.y * 0.24);
+        c.mesh.aoShadow.position.set(c.pos.x, 0.022, c.pos.z);
+        c.mesh.aoShadow.scale.setScalar(shadowScale);
+      }
+    }
+
+    function clearAll() {
+      while (creatures.length > 0) {
+        const c = creatures.pop();
+        scene.remove(c.mesh.root);
+        scene.remove(c.mesh.aoShadow);
+      }
+    }
+
+    function getCounts() {
+      let mainCount = 0;
+      let chibiCount = 0;
+      creatures.forEach(function (c) {
+        if (c.isChibi) chibiCount++;
+        else mainCount++;
+      });
+      return { total: creatures.length, main: mainCount, chibi: chibiCount };
+    }
+
+    return {
+      creatures: creatures,
+      spawnFlock: spawnFlock,
+      tapCreature: tapCreature,
+      update: update,
+      clearAll: clearAll,
+      getCounts: getCounts
+    };
+  }
+
+  global.TileuCreatures = {
+    createTileuManager: createTileuManager
+  };
+})(window);
+
+</script>
+  <script>
+// Chill Tile 3D ("チルタイル") — Main Three.js True-3D Courtyard Game & State Propagation Engine
+(function (global) {
+  'use strict';
+
+  const GRID_COLS = 13;
+  const GRID_ROWS = 9;
+  const MAX_EXTRA_ALLOWANCE = 6; // Above targetSize + 6 without matching -> STATE_GLAZE_OVERLOAD_STALL
+
+  // 3 Stages x 3 Puzzles = 9 Puzzles matching exact counts from core spec:
+  //   Stage 1 (Small single-color: 4..6 tiles, 3 puzzles)
+  //   Stage 2 (Large single-color: 7..10 tiles, 3 puzzles)
+  //   Stage 3 (Two-color mixed: 8..12 tiles, 3 puzzles)
+  const PUZZLE_DEFS = [
+    // Stage 1: 4, 5, 6 tiles (Single color)
+    {
+      stage: 1,
+      anchorCol: 0,
+      anchorRow: 0,
+      palette: [0],
+      cells: [
+        [0, 0, 0], [1, 0, 0],
+        [0, 1, 0], [1, 1, 0]
+      ] // 4 tiles
+    },
+    {
+      stage: 1,
+      anchorCol: 2,
+      anchorRow: 0,
+      palette: [1],
+      cells: [
+                  [1, 0, 1],
+        [0, 1, 1], [1, 1, 1], [2, 1, 1],
+                  [1, 2, 1]
+      ] // 5 tiles
+    },
+    {
+      stage: 1,
+      anchorCol: 5,
+      anchorRow: 0,
+      palette: [2],
+      cells: [
+                  [1, 0, 2], [2, 0, 2],
+        [0, 1, 2], [1, 1, 2], [2, 1, 2], [3, 1, 2]
+      ] // 6 tiles
+    },
+
+    // Stage 2: 7, 8, 10 tiles (Single color)
+    {
+      stage: 2,
+      anchorCol: 9,
+      anchorRow: 0,
+      palette: [3],
+      cells: [
+        [0, 0, 3],            [2, 0, 3],
+        [0, 1, 3], [1, 1, 3], [2, 1, 3],
+        [0, 2, 3],            [2, 2, 3]
+      ] // 7 tiles
+    },
+    {
+      stage: 2,
+      anchorCol: 0,
+      anchorRow: 3,
+      palette: [4],
+      cells: [
+        [0, 0, 4], [1, 0, 4], [2, 0, 4],
+        [0, 1, 4],            [2, 1, 4],
+        [0, 2, 4], [1, 2, 4], [2, 2, 4]
+      ] // 8 tiles
+    },
+    {
+      stage: 2,
+      anchorCol: 5,
+      anchorRow: 2,
+      palette: [0],
+      cells: [
+                  [1, 0, 0], [2, 0, 0],
+        [0, 1, 0], [1, 1, 0], [2, 1, 0], [3, 1, 0],
+        [0, 2, 0], [1, 2, 0], [2, 2, 0], [3, 2, 0]
+      ] // 10 tiles
+    },
+
+    // Stage 3: 8, 10, 12 tiles (Two colors mixed!)
+    {
+      stage: 3,
+      anchorCol: 9,
+      anchorRow: 3,
+      palette: [2, 1],
+      cells: [
+        [0, 0, 2],                       [3, 0, 1],
+        [0, 1, 2], [1, 1, 2], [2, 1, 1], [3, 1, 1],
+        [0, 2, 2],                       [3, 2, 1]
+      ] // 8 tiles (4 Cobalt + 4 Amber butterfly)
+    },
+    {
+      stage: 3,
+      anchorCol: 0,
+      anchorRow: 6,
+      palette: [0, 3],
+      cells: [
+                  [1, 0, 0], [2, 0, 0],
+        [0, 1, 0], [1, 1, 3], [2, 1, 3], [3, 1, 0],
+        [0, 2, 3], [1, 2, 3], [2, 2, 3], [3, 2, 3]
+      ] // 10 tiles (4 Vermilion roof + 6 Jade cottage)
+    },
+    {
+      stage: 3,
+      anchorCol: 5,
+      anchorRow: 5,
+      palette: [1, 4],
+      cells: [
+                  [1, 0, 4], [2, 0, 4],
+        [0, 1, 4], [1, 1, 1], [2, 1, 1], [3, 1, 4],
+        [0, 2, 4], [1, 2, 1], [2, 2, 1], [3, 2, 4],
+                  [1, 3, 4], [2, 3, 4]
+      ] // 12 tiles (4 Amber center + 8 Berry petals)
+    }
+  ];
+
+  function seededRng(seed) {
+    let s = (seed * 1664525 + 1013904223) >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296.0;
+    };
+  }
+
+  function normalizeExtrudeUVs(geo) {
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox;
+    const spanX = Math.max(0.001, bb.max.x - bb.min.x);
+    const spanY = Math.max(0.001, bb.max.y - bb.min.y);
+    const pos = geo.attributes.position;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const px = pos.getX(i);
+      const py = pos.getY(i);
+      uv.setXY(i, (px - bb.min.x) / spanX, (py - bb.min.y) / spanY);
+    }
+    uv.needsUpdate = true;
+  }
+
+  function initGame() {
+    const container = document.getElementById('app-container');
+    const canvas = document.getElementById('three-canvas');
+
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvas,
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(OKLCH.WORLD_COLORS.fogHex, 25, 86);
+
+    const texMasonry = ProceduralTextures.generateAshlarMasonry(512, 2, 2);
+
+    // PMREMGenerator + RoomEnvironment for metallic, water, and glazed ceramic IBL reflections
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    pmremGenerator.compileEquirectangularShader();
+    const roomEnvScene = ProceduralTextures.createRoomEnvironmentScene(texMasonry);
+    const envRT = pmremGenerator.fromScene(roomEnvScene, 0.04);
+    scene.environment = envRT.texture;
+
+    // True 3D PerspectiveCamera with dynamic user-driven orbit, elevation tilt, dolly, and stroke parallax
+    const camera = new THREE.PerspectiveCamera(
+      43,
+      container.clientWidth / Math.max(1, container.clientHeight),
+      0.1,
+      190
+    );
+
+    const camState = {
+      azimuth: 0.0,
+      elevation: 0.90, // ~51.5 deg oblique 3D courtyard view
+      distance: 16.4,
+      targetAzimuth: 0.0,
+      targetElevation: 0.90,
+      targetDistance: 16.4,
+      lookAtX: 0.0,
+      lookAtY: 0.15,
+      lookAtZ: 0.65,
+      parallaxX: 0.0,
+      parallaxZ: 0.0,
+      presetIndex: 0
+    };
+
+    const CAM_PRESETS = [
+      { azimuth: 0.0, elevation: 0.90, distance: 16.4 },
+      { azimuth: 0.54, elevation: 0.54, distance: 13.8 }, // Low close-up street-level 3D perspective
+      { azimuth: -0.48, elevation: 1.16, distance: 18.6 } // High diagonal mosaic panorama perspective
+    ];
+
+    // Lighting: 2048x2048 PCFSoftShadowMap DirectionalLight + HemisphereLight
+    const hemiLight = new THREE.HemisphereLight(
+      OKLCH.WORLD_COLORS.hemiSkyHex,
+      OKLCH.WORLD_COLORS.hemiGroundHex,
+      0.58
+    );
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(OKLCH.WORLD_COLORS.sunLightHex, 1.32);
+    sunLight.position.set(11.5, 19.5, 10.5);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 2.0;
+    sunLight.shadow.camera.far = 52.0;
+    sunLight.shadow.camera.left = -15.5;
+    sunLight.shadow.camera.right = 15.5;
+    sunLight.shadow.camera.top = 14.5;
+    sunLight.shadow.camera.bottom = -14.5;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.018;
+    scene.add(sunLight);
+
+    // =========================================================================
+    // Build Complete Mapped Material Bank (ALL materials have map/bump/roughness)
+    // =========================================================================
+    const gsPresetsObj = GrayScottEngine.buildStartupTilePresets();
+    const gsPresets = gsPresetsObj.presets;
+    const gsGrainCanvas = gsPresetsObj.grainCanvas;
+
+    const texGround = ProceduralTextures.generateGroundCobbleSoil(1024, 7, 7);
+    const texOak = ProceduralTextures.generateOakWood(512, 0, 0.44);
+    const texDarkSlateOak = ProceduralTextures.generateOakWood(512, 185, 0.25);
+    const texFoliage = ProceduralTextures.generateBotanicalFoliage(512);
+    const texFabric = ProceduralTextures.generateWovenLinenFabric(512, 30, 85);
+    const texSponge = ProceduralTextures.generateSpongeWeave(512);
+    const texBrass = ProceduralTextures.generateBrushedAgedBrass(512);
+    const texWater = ProceduralTextures.generateCausticRippleWater(512);
+    const texSky = ProceduralTextures.generateSkyDome(512);
+    const texAO = ProceduralTextures.generateContactShadowAO(512);
+
+    const matGround = new THREE.MeshStandardMaterial({
+      name: 'mat_ground_cobble_soil',
+      map: texGround.map,
+      bumpMap: texGround.bumpMap,
+      bumpScale: 0.06,
+      roughnessMap: texGround.roughnessMap,
+      roughness: 0.90,
+      metalness: 0.0
+    });
+
+    const matOakWood = new THREE.MeshStandardMaterial({
+      name: 'mat_oak_wood',
+      map: texOak.map,
+      bumpMap: texOak.bumpMap,
+      bumpScale: 0.035,
+      roughnessMap: texOak.roughnessMap,
+      roughness: 0.68,
+      metalness: 0.02
+    });
+
+    const matSlateBoard = new THREE.MeshStandardMaterial({
+      name: 'mat_slate_board',
+      map: texDarkSlateOak.map,
+      bumpMap: texDarkSlateOak.bumpMap,
+      bumpScale: 0.025,
+      roughnessMap: texDarkSlateOak.roughnessMap,
+      roughness: 0.74,
+      metalness: 0.04
+    });
+
+    const matMasonry = new THREE.MeshStandardMaterial({
+      name: 'mat_ashlar_masonry',
+      map: texMasonry.map,
+      bumpMap: texMasonry.bumpMap,
+      bumpScale: 0.045,
+      roughnessMap: texMasonry.roughnessMap,
+      roughness: 0.82,
+      metalness: 0.02
+    });
+
+    const matFoliage = new THREE.MeshStandardMaterial({
+      name: 'mat_botanical_foliage',
+      map: texFoliage.map,
+      bumpMap: texFoliage.bumpMap,
+      bumpScale: 0.05,
+      roughnessMap: texFoliage.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.0
+    });
+
+    const matWovenFabric = new THREE.MeshStandardMaterial({
+      name: 'mat_woven_linen_fabric',
+      map: texFabric.map,
+      bumpMap: texFabric.bumpMap,
+      bumpScale: 0.028,
+      roughnessMap: texFabric.roughnessMap,
+      roughness: 0.91,
+      metalness: 0.0,
+      side: THREE.DoubleSide
+    });
+
+    const matSponge = new THREE.MeshStandardMaterial({
+      name: 'mat_porous_sponge',
+      map: texSponge.map,
+      bumpMap: texSponge.bumpMap,
+      bumpScale: 0.055,
+      roughnessMap: texSponge.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.0
+    });
+
+    const matBrass = new THREE.MeshStandardMaterial({
+      name: 'mat_brushed_brass',
+      map: texBrass.map,
+      bumpMap: texBrass.bumpMap,
+      bumpScale: 0.018,
+      roughnessMap: texBrass.roughnessMap,
+      roughness: 0.24,
+      metalness: 0.86
+    });
+
+    const matWater = new THREE.MeshStandardMaterial({
+      name: 'mat_fountain_water',
+      map: texWater.map,
+      bumpMap: texWater.bumpMap,
+      bumpScale: 0.022,
+      roughnessMap: texWater.roughnessMap,
+      roughness: 0.08,
+      metalness: 0.16,
+      transparent: true,
+      opacity: 0.88
+    });
+
+    const texPorcelain = ProceduralTextures.generateMajolicaCeramic(512, [0.87, 0.018, 84], [0.92, 0.012, 84], 30);
+    const matPorcelainWhite = new THREE.MeshStandardMaterial({
+      name: 'mat_porcelain_white',
+      map: texPorcelain.map,
+      bumpMap: texPorcelain.bumpMap,
+      bumpScale: 0.01,
+      roughnessMap: texPorcelain.roughnessMap,
+      roughness: 0.16,
+      metalness: 0.05
+    });
+
+    const texObsidian = ProceduralTextures.generateMajolicaCeramic(512, [0.20, 0.022, 258], [0.28, 0.025, 250], 24);
+    const matObsidianEye = new THREE.MeshStandardMaterial({
+      name: 'mat_obsidian_glaze',
+      map: texObsidian.map,
+      bumpMap: texObsidian.bumpMap,
+      bumpScale: 0.008,
+      roughnessMap: texObsidian.roughnessMap,
+      roughness: 0.12,
+      metalness: 0.10
+    });
+
+    const texBlush = ProceduralTextures.generateMajolicaCeramic(512, [0.64, 0.165, 22], [0.74, 0.13, 28], 28);
+    const matBlushCoral = new THREE.MeshStandardMaterial({
+      name: 'mat_blush_coral',
+      map: texBlush.map,
+      bumpMap: texBlush.bumpMap,
+      bumpScale: 0.01,
+      roughnessMap: texBlush.roughnessMap,
+      roughness: 0.28,
+      metalness: 0.04
+    });
+
+    const texMudBubble = ProceduralTextures.generateMajolicaCeramic(512, [0.30, 0.046, 56], [0.42, 0.055, 74], 64);
+    const matOverloadMudBubble = new THREE.MeshStandardMaterial({
+      name: 'mat_overload_mud_bubble',
+      map: texMudBubble.map,
+      bumpMap: texMudBubble.bumpMap,
+      bumpScale: 0.028,
+      roughnessMap: texMudBubble.roughnessMap,
+      roughness: 0.34,
+      metalness: 0.05
+    });
+
+    const matSkyDome = new THREE.MeshStandardMaterial({
+      name: 'mat_sky_dome',
+      map: texSky.map,
+      bumpMap: texSky.bumpMap,
+      bumpScale: 0.002,
+      roughnessMap: texSky.roughnessMap,
+      emissiveMap: texSky.map,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.92,
+      roughness: 1.0,
+      metalness: 0.0,
+      side: THREE.BackSide,
+      fog: false
+    });
+
+    const matContactShadow = new THREE.MeshStandardMaterial({
+      name: 'mat_contact_shadow_ao',
+      map: texAO.map,
+      bumpMap: texAO.bumpMap,
+      bumpScale: 0.0,
+      roughnessMap: texAO.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.0,
+      transparent: true,
+      depthWrite: false
+    });
+
+    // 5 Majolica Ceramic Glaze Material Sets (plus origin tint variations)
+    const GLAZE_LCH_SPECS = [
+      { p: [0.57, 0.195, 31], a: [0.73, 0.155, 48] },
+      { p: [0.66, 0.165, 75], a: [0.79, 0.135, 86] },
+      { p: [0.49, 0.185, 258], a: [0.68, 0.145, 242] },
+      { p: [0.55, 0.155, 166], a: [0.72, 0.130, 155] },
+      { p: [0.51, 0.185, 336], a: [0.70, 0.145, 346] }
+    ];
+
+    const ceramicMatCache = {};
+    function getCeramicGlazeMaterial(colorId, variantKey) {
+      const cid = ((colorId % 5) + 5) % 5;
+      const key = cid + '_' + (variantKey || 'STD');
+      if (ceramicMatCache[key]) return ceramicMatCache[key];
+
+      const spec = GLAZE_LCH_SPECS[cid];
+      let L = spec.p[0];
+      let H = spec.p[2];
+      if (variantKey === 'NORTH_CREST') L = Math.min(0.74, L + 0.04);
+      else if (variantKey === 'WEST_SWIRL') H = (H + 12) % 360;
+      else if (variantKey === 'EAST_BLOSSOM') H = (H + 350) % 360;
+      else if (variantKey === 'CENTER_CROWN') L = Math.max(0.32, L - 0.03);
+
+      const texSet = ProceduralTextures.generateMajolicaCeramic(512, [L, spec.p[1], H], spec.a, 92);
+      const mat = new THREE.MeshStandardMaterial({
+        name: 'mat_majolica_ceramic_' + key,
+        map: texSet.map,
+        bumpMap: texSet.bumpMap,
+        bumpScale: 0.022,
+        roughnessMap: texSet.roughnessMap,
+        roughness: 0.22,
+        metalness: 0.08
+      });
+      ceramicMatCache[key] = mat;
+      return mat;
+    }
+
+    // Pre-warm the 5 core ceramic glaze materials
+    for (let c = 0; c < 5; c++) {
+      getCeramicGlazeMaterial(c, 'STD');
+    }
+
+    const matBank = {
+      groundMat: matGround,
+      oakWoodMat: matOakWood,
+      slateBoardMat: matSlateBoard,
+      masonryMat: matMasonry,
+      foliageMat: matFoliage,
+      wovenFabricMat: matWovenFabric,
+      spongeMat: matSponge,
+      brassMat: matBrass,
+      waterMat: matWater,
+      porcelainWhiteMat: matPorcelainWhite,
+      obsidianEyeMat: matObsidianEye,
+      blushCoralMat: matBlushCoral,
+      overloadMudBubbleMat: matOverloadMudBubble,
+      skyDomeMat: matSkyDome,
+      contactShadowMat: matContactShadow,
+      getCeramicGlazeMaterial: getCeramicGlazeMaterial
+    };
+
+    function addContactShadow(x, z, scaleX, scaleZ, yPos) {
+      const geo = new THREE.PlaneGeometry(scaleX, scaleZ);
+      geo.rotateX(-Math.PI * 0.5);
+      const m = new THREE.Mesh(geo, matContactShadow);
+      m.position.set(x, yPos !== undefined ? yPos : 0.015, z);
+      m.renderOrder = 1;
+      scene.add(m);
+      return m;
+    }
+
+    // =========================================================================
+    // Sky Dome, Courtyard Ground & Architectural Scenery
+    // =========================================================================
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(115, 32, 24), matSkyDome);
+    scene.add(skyDome);
+
+    const groundPlane = new THREE.Mesh(new THREE.CircleGeometry(68, 48), matGround);
+    groundPlane.rotation.x = -Math.PI * 0.5;
+    groundPlane.position.y = -0.02;
+    groundPlane.receiveShadow = true;
+    scene.add(groundPlane);
+
+    // Sunken Plaza Dark Mortar Bed & Carved Beveled Masonry Frame
+    const PLAZA_W = 10.6;
+    const PLAZA_D = 7.4;
+    const mortarBedGeo = new THREE.PlaneGeometry(PLAZA_W + 0.35, PLAZA_D + 0.35);
+    mortarBedGeo.rotateX(-Math.PI * 0.5);
+    const mortarBed = new THREE.Mesh(mortarBedGeo, matSlateBoard);
+    mortarBed.position.set(0, 0.005, 0);
+    mortarBed.receiveShadow = true;
+    scene.add(mortarBed);
+
+    // Beveled Masonry Curb around the 13x9 flagstone plaza
+    function createBeveledBeamGeo(len, height, thick) {
+      const sh = new THREE.Shape();
+      sh.moveTo(-len * 0.5, -thick * 0.5);
+      sh.lineTo(len * 0.5, -thick * 0.5);
+      sh.lineTo(len * 0.5, thick * 0.5);
+      sh.lineTo(-len * 0.5, thick * 0.5);
+      sh.closePath();
+      const g = new THREE.ExtrudeGeometry(sh, {
+        depth: height,
+        bevelEnabled: true,
+        bevelThickness: 0.035,
+        bevelSize: 0.035,
+        bevelSegments: 3
+      });
+      normalizeExtrudeUVs(g);
+      g.rotateX(-Math.PI * 0.5);
+      return g;
+    }
+
+    const curbHGeo = createBeveledBeamGeo(PLAZA_W + 0.9, 0.16, 0.38);
+    const curbNorth = new THREE.Mesh(curbHGeo, matMasonry);
+    curbNorth.position.set(0, 0.0, -(PLAZA_D * 0.5 + 0.24));
+    curbNorth.castShadow = true;
+    curbNorth.receiveShadow = true;
+    scene.add(curbNorth);
+
+    const curbSouth = new THREE.Mesh(curbHGeo, matMasonry);
+    curbSouth.position.set(0, 0.0, PLAZA_D * 0.5 + 0.24);
+    curbSouth.castShadow = true;
+    curbSouth.receiveShadow = true;
+    scene.add(curbSouth);
+
+    const curbVGeo = createBeveledBeamGeo(0.38, 0.16, PLAZA_D + 0.2);
+    const curbWest = new THREE.Mesh(curbVGeo, matMasonry);
+    curbWest.position.set(-(PLAZA_W * 0.5 + 0.26), 0.0, 0);
+    curbWest.castShadow = true;
+    curbWest.receiveShadow = true;
+    scene.add(curbWest);
+
+    const curbEast = new THREE.Mesh(curbVGeo, matMasonry);
+    curbEast.position.set(PLAZA_W * 0.5 + 0.26, 0.0, 0);
+    curbEast.castShadow = true;
+    curbEast.receiveShadow = true;
+    scene.add(curbEast);
+
+    // =========================================================================
+    // Multi-Tiered LatheGeometry Courtyard Fountain & Dynamic Water Jets
+    // =========================================================================
+    const fountainGroup = new THREE.Group();
+    fountainGroup.position.set(0, 0, -6.45);
+    scene.add(fountainGroup);
+    addContactShadow(0, -6.45, 5.2, 5.2, 0.01);
+
+    const basinPts = [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(2.15, 0.0),
+      new THREE.Vector2(2.28, 0.22),
+      new THREE.Vector2(2.20, 0.52),
+      new THREE.Vector2(1.92, 0.54),
+      new THREE.Vector2(1.88, 0.16),
+      new THREE.Vector2(0.55, 0.16),
+      new THREE.Vector2(0.46, 1.05),
+      new THREE.Vector2(1.08, 1.16),
+      new THREE.Vector2(1.14, 1.34),
+      new THREE.Vector2(0.95, 1.35),
+      new THREE.Vector2(0.88, 1.22),
+      new THREE.Vector2(0.28, 1.22),
+      new THREE.Vector2(0.22, 1.82),
+      new THREE.Vector2(0.01, 1.85)
+    ];
+    const fountainBasin = new THREE.Mesh(new THREE.LatheGeometry(basinPts, 36), matMasonry);
+    fountainBasin.castShadow = true;
+    fountainBasin.receiveShadow = true;
+    fountainGroup.add(fountainBasin);
+
+    const spoutPts = [
+      new THREE.Vector2(0.01, 1.78),
+      new THREE.Vector2(0.20, 1.84),
+      new THREE.Vector2(0.12, 2.08),
+      new THREE.Vector2(0.18, 2.22),
+      new THREE.Vector2(0.06, 2.38),
+      new THREE.Vector2(0.01, 2.42)
+    ];
+    const fountainSpout = new THREE.Mesh(new THREE.LatheGeometry(spoutPts, 28), matBrass);
+    fountainSpout.castShadow = true;
+    fountainGroup.add(fountainSpout);
+
+    const lowerWater = new THREE.Mesh(new THREE.CylinderGeometry(1.94, 1.94, 0.08, 36), matWater);
+    lowerWater.position.y = 0.42;
+    fountainGroup.add(lowerWater);
+
+    const upperWater = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.92, 0.06, 32), matWater);
+    upperWater.position.y = 1.26;
+    fountainGroup.add(upperWater);
+
+    // InstancedMesh Sparkling Fountain Water Droplets (scales height with collected Tileu!)
+    const DROP_COUNT = 40;
+    const dropInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.065, 24, 18), matWater, DROP_COUNT);
+    fountainGroup.add(dropInst);
+    let fountainJetLevel = 1.0;
+
+    // =========================================================================
+    // High-Density InstancedMesh Courtyard Props (Cobbles, Trees, Shrubs, Flowers, Bunting)
+    // =========================================================================
+    const propRng = seededRng(778899);
+    const dummy = new THREE.Object3D();
+
+    // 1) 148 Outer Beveled Decorative Cobbles ringing the plaza
+    const cobbleShape = new THREE.Shape();
+    cobbleShape.absellipse(0, 0, 0.24, 0.19, 0, Math.PI * 2, false, 0);
+    const cobbleGeo = new THREE.ExtrudeGeometry(cobbleShape, {
+      depth: 0.06,
+      bevelEnabled: true,
+      bevelThickness: 0.025,
+      bevelSize: 0.025,
+      bevelSegments: 3,
+      curveSegments: 16
+    });
+    normalizeExtrudeUVs(cobbleGeo);
+    cobbleGeo.rotateX(-Math.PI * 0.5);
+    const OUTER_COBBLE_COUNT = 148;
+    const instOuterCobbles = new THREE.InstancedMesh(cobbleGeo, matMasonry, OUTER_COBBLE_COUNT);
+    instOuterCobbles.receiveShadow = true;
+    instOuterCobbles.castShadow = true;
+    for (let i = 0; i < OUTER_COBBLE_COUNT; i++) {
+      const ang = (i / OUTER_COBBLE_COUNT) * Math.PI * 2;
+      const ringOffset = (i % 2) * 0.55;
+      const rx = 8.4 + ringOffset + (propRng() - 0.5) * 0.35;
+      const rz = 6.7 + ringOffset + (propRng() - 0.5) * 0.35;
+      dummy.position.set(Math.cos(ang) * rx, -0.01, Math.sin(ang) * rz - 0.6);
+      dummy.rotation.set(0, ang + propRng() * 0.6, 0);
+      const sc = 0.85 + propRng() * 0.45;
+      dummy.scale.set(sc, 0.8 + propRng() * 0.4, sc);
+      dummy.updateMatrix();
+      instOuterCobbles.setMatrixAt(i, dummy.matrix);
+    }
+    scene.add(instOuterCobbles);
+
+    // 2) 12 Courtyard Trees (Instanced Trunks + 48 Canopy Foliage Spheres) & 30 Shrubs & 64 Flowers
+    const TREE_POS = [
+      [-9.8, -7.8], [-5.2, -9.8], [5.2, -9.8], [9.8, -7.8],
+      [-11.4, -2.5], [11.4, -2.5], [-11.2, 3.2], [11.2, 3.2],
+      [-9.4, 7.6], [9.4, 7.6], [-13.5, -6.2], [13.5, -6.2]
+    ];
+    const trunkInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.28, 2.2, 24), matOakWood, TREE_POS.length);
+    trunkInst.castShadow = true;
+    trunkInst.receiveShadow = true;
+
+    const canopyInst = new THREE.InstancedMesh(new THREE.SphereGeometry(1.05, 26, 20), matFoliage, TREE_POS.length * 4);
+    canopyInst.castShadow = true;
+    canopyInst.receiveShadow = true;
+
+    let cPtr = 0;
+    TREE_POS.forEach(function (tp, idx) {
+      const s = 0.9 + (idx % 3) * 0.16;
+      dummy.position.set(tp[0], 1.05 * s, tp[1]);
+      dummy.rotation.set(0, idx * 0.7, 0);
+      dummy.scale.set(s, s, s);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(idx, dummy.matrix);
+      addContactShadow(tp[0], tp[1], 2.5 * s, 2.5 * s, 0.01);
+
+      const offsets = [
+        [0, 2.5, 0, 1.15],
+        [-0.55, 2.15, 0.35, 0.86],
+        [0.55, 2.20, -0.30, 0.88],
+        [0.10, 3.05, 0.15, 0.78]
+      ];
+      offsets.forEach(function (of) {
+        dummy.position.set(tp[0] + of[0] * s, of[1] * s, tp[1] + of[2] * s);
+        dummy.scale.setScalar(of[3] * s);
+        dummy.updateMatrix();
+        canopyInst.setMatrixAt(cPtr++, dummy.matrix);
+      });
+    });
+    scene.add(trunkInst);
+    scene.add(canopyInst);
+
+    const SHRUB_COUNT = 28;
+    const shrubInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.48, 24, 18), matFoliage, SHRUB_COUNT);
+    shrubInst.castShadow = true;
+    shrubInst.receiveShadow = true;
+
+    const FLOWER_COUNT = 56;
+    const flowerInst = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.11, 24, 16),
+      getCeramicGlazeMaterial(1, 'STD'),
+      FLOWER_COUNT
+    );
+    for (let i = 0; i < SHRUB_COUNT; i++) {
+      const ang = (i / SHRUB_COUNT) * Math.PI * 2;
+      // Leave front camera corridor open
+      if (Math.sin(ang) > 0.62 && Math.abs(Math.cos(ang)) < 0.62) {
+        dummy.scale.setScalar(0.001);
+        dummy.position.set(0, -5, 0);
+        dummy.updateMatrix();
+        shrubInst.setMatrixAt(i, dummy.matrix);
+        for (let f = 0; f < 2; f++) {
+          flowerInst.setMatrixAt(i * 2 + f, dummy.matrix);
+        }
+        continue;
+      }
+      const sx = Math.cos(ang) * 9.8 + (propRng() - 0.5) * 0.5;
+      const sz = Math.sin(ang) * 8.1 - 0.6 + (propRng() - 0.5) * 0.5;
+      const sc = 0.8 + propRng() * 0.45;
+      dummy.position.set(sx, 0.30 * sc, sz);
+      dummy.rotation.set(0, propRng() * 3, 0);
+      dummy.scale.set(sc * 1.15, sc * 0.82, sc * 1.15);
+      dummy.updateMatrix();
+      shrubInst.setMatrixAt(i, dummy.matrix);
+
+      for (let f = 0; f < 2; f++) {
+        const fa = propRng() * Math.PI * 2;
+        dummy.position.set(sx + Math.cos(fa) * 0.32 * sc, 0.58 * sc, sz + Math.sin(fa) * 0.32 * sc);
+        dummy.scale.set(1.1, 0.65, 1.1);
+        dummy.updateMatrix();
+        flowerInst.setMatrixAt(i * 2 + f, dummy.matrix);
+      }
+    }
+    scene.add(shrubInst);
+    scene.add(flowerInst);
+
+    // 3) Park Benches & Woven Café Market Parasols + Overhead Bunting Flags
+    function buildBenchAndParasol(bx, bz, rotY, hasParasol) {
+      const g = new THREE.Group();
+      g.position.set(bx, 0, bz);
+      g.rotation.y = rotY;
+      const seatGeo = createBeveledBeamGeo(1.75, 0.08, 0.52);
+      const seat = new THREE.Mesh(seatGeo, matOakWood);
+      seat.position.y = 0.42;
+      seat.castShadow = true;
+      seat.receiveShadow = true;
+      g.add(seat);
+
+      const back = new THREE.Mesh(seatGeo, matOakWood);
+      back.position.set(0, 0.78, -0.22);
+      back.rotation.x = 1.38;
+      back.castShadow = true;
+      g.add(back);
+
+      const legGeo = new THREE.CylinderGeometry(0.08, 0.10, 0.42, 24);
+      [-0.68, 0.68].forEach(function (lx) {
+        const leg = new THREE.Mesh(legGeo, matMasonry);
+        leg.position.set(lx, 0.21, 0);
+        leg.castShadow = true;
+        g.add(leg);
+      });
+
+      if (hasParasol) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 2.75, 24), matOakWood);
+        pole.position.set(1.35, 1.37, -0.25);
+        pole.castShadow = true;
+        g.add(pole);
+
+        const canopyPts = [
+          new THREE.Vector2(0.01, 2.86),
+          new THREE.Vector2(0.65, 2.72),
+          new THREE.Vector2(1.55, 2.38),
+          new THREE.Vector2(1.62, 2.28)
+        ];
+        const canopy = new THREE.Mesh(new THREE.LatheGeometry(canopyPts, 32), matWovenFabric);
+        canopy.position.set(1.35, 0, -0.25);
+        canopy.castShadow = true;
+        g.add(canopy);
+
+        const finial = new THREE.Mesh(new THREE.SphereGeometry(0.09, 24, 18), matBrass);
+        finial.position.set(1.35, 2.90, -0.25);
+        g.add(finial);
+      }
+
+      addContactShadow(bx, bz, 2.2, 1.2, 0.01);
+      scene.add(g);
+    }
+
+    buildBenchAndParasol(-7.9, -1.8, Math.PI * 0.45, true);
+    buildBenchAndParasol(7.9, -1.8, -Math.PI * 0.45, true);
+
+    // Festive Woven Fabric Bunting Pennants between Two Brass Lamp Posts behind Fountain
+    [-5.4, 5.4].forEach(function (lx) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 3.6, 24), matBrass);
+      post.position.set(lx, 1.8, -5.8);
+      post.castShadow = true;
+      scene.add(post);
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.22, 24, 18), matPorcelainWhite);
+      globe.position.set(lx, 3.7, -5.8);
+      scene.add(globe);
+      addContactShadow(lx, -5.8, 0.9, 0.9, 0.01);
+    });
+
+    const flagShape = new THREE.Shape();
+    flagShape.moveTo(-0.18, 0);
+    flagShape.lineTo(0.18, 0);
+    flagShape.lineTo(0, -0.38);
+    flagShape.closePath();
+    const flagGeo = new THREE.ExtrudeGeometry(flagShape, {
+      depth: 0.015,
+      bevelEnabled: true,
+      bevelThickness: 0.006,
+      bevelSize: 0.006,
+      bevelSegments: 2
+    });
+    normalizeExtrudeUVs(flagGeo);
+    const FLAG_COUNT = 16;
+    const buntingInst = new THREE.InstancedMesh(flagGeo, matWovenFabric, FLAG_COUNT);
+    buntingInst.castShadow = true;
+    for (let i = 0; i < FLAG_COUNT; i++) {
+      const t = (i + 0.5) / FLAG_COUNT;
+      const fx = -5.2 + t * 10.4;
+      const sag = Math.sin(t * Math.PI) * 0.58;
+      dummy.position.set(fx, 3.45 - sag, -5.8);
+      dummy.rotation.set(0.08, 0, (0.5 - t) * 0.22);
+      dummy.scale.setScalar(1.0);
+      dummy.updateMatrix();
+      buntingInst.setMatrixAt(i, dummy.matrix);
+    }
+    scene.add(buntingInst);
+
+    // =========================================================================
+    // 117 Interactive Beveled Flagstones (13 cols x 9 rows) with Gray-Scott Glaze
+    // =========================================================================
+    const vRng = seededRng(20261228);
+    const gridVerts = [];
+    const startX = -PLAZA_W * 0.5;
+    const startZ = -PLAZA_D * 0.5;
+    const cellW = PLAZA_W / GRID_COLS;
+    const cellD = PLAZA_D / GRID_ROWS;
+
+    for (let r = 0; r <= GRID_ROWS; r++) {
+      const rowArr = [];
+      for (let c = 0; c <= GRID_COLS; c++) {
+        const edgeX = c === 0 || c === GRID_COLS;
+        const edgeZ = r === 0 || r === GRID_ROWS;
+        const jx = edgeX ? 0 : (vRng() - 0.5) * cellW * 0.34;
+        const jz = edgeZ ? 0 : (vRng() - 0.5) * cellD * 0.34;
+        rowArr.push({
+          x: startX + c * cellW + jx,
+          z: startZ + r * cellD + jz
+        });
+      }
+      gridVerts.push(rowArr);
+    }
+
+    const tiles = [];
+    const tileGrid = [];
+    const tileMeshes = [];
+    const mudBubbleGroup = new THREE.Group();
+    scene.add(mudBubbleGroup);
+
+    // Sun-dew quartz motes gently hovering over canonical target neighborhood
+    const dewMoteGeo = new THREE.SphereGeometry(0.045, 24, 16);
+    const dewMotes = [];
+    for (let m = 0; m < 12; m++) {
+      const dm = new THREE.Mesh(dewMoteGeo, matBrass);
+      dm.visible = false;
+      scene.add(dm);
+      dewMotes.push(dm);
+    }
+
+    for (let r = 0; r < GRID_ROWS; r++) {
+      const rowTiles = [];
+      for (let c = 0; c < GRID_COLS; c++) {
+        const id = r * GRID_COLS + c;
+        const v00 = gridVerts[r][c];
+        const v10 = gridVerts[r][c + 1];
+        const v11 = gridVerts[r + 1][c + 1];
+        const v01 = gridVerts[r + 1][c];
+
+        const cx = (v00.x + v10.x + v11.x + v01.x) * 0.25;
+        const cz = (v00.z + v10.z + v11.z + v01.z) * 0.25;
+
+        // Shrink polygon toward centroid for authentic stone mortar grooves
+        const shrink = 0.895;
+        const poly = [v00, v10, v11, v01].map(function (v) {
+          return {
+            x: (v.x - cx) * shrink,
+            z: (v.z - cz) * shrink
+          };
+        });
+
+        const shape = new THREE.Shape();
+        // ExtrudeGeometry extrudes along +Z; when rotated -PI/2 around X, local Y becomes -Z, so use -p.z!
+        shape.moveTo(poly[0].x, -poly[0].z);
+        shape.lineTo(poly[1].x, -poly[1].z);
+        shape.lineTo(poly[2].x, -poly[2].z);
+        shape.lineTo(poly[3].x, -poly[3].z);
+        shape.closePath();
+
+        const stoneGeo = new THREE.ExtrudeGeometry(shape, {
+          depth: 0.13,
+          bevelEnabled: true,
+          bevelThickness: 0.036,
+          bevelSize: 0.032,
+          bevelSegments: 4,
+          curveSegments: 6
+        });
+        normalizeExtrudeUVs(stoneGeo);
+        stoneGeo.rotateX(-Math.PI * 0.5);
+
+        const preset = gsPresets[id % gsPresets.length];
+        const baseRestY = 0.01 + ((id * 17) % 7) * 0.003;
+
+        const mat = preset.sharedDryMat;
+
+        const mesh = new THREE.Mesh(stoneGeo, mat);
+        mesh.position.set(cx, baseRestY, cz);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+
+        const minX = Math.min(v00.x, v01.x, v10.x, v11.x);
+        const maxX = Math.max(v00.x, v01.x, v10.x, v11.x);
+        const minZ = Math.min(v00.z, v01.z, v10.z, v11.z);
+        const maxZ = Math.max(v00.z, v01.z, v10.z, v11.z);
+
+        // Per-tile slightly varied Gray-Scott F & k parameters!
+        const tileF = Number((0.0330 + ((id * 7) % 9) * 0.00105).toFixed(5));
+        const tileK = Number((0.0613 + ((id * 5) % 6) * 0.00055).toFixed(5));
+
+        const tileObj = {
+          id: id,
+          col: c,
+          row: r,
+          cx: cx,
+          cz: cz,
+          minX: minX,
+          maxX: maxX,
+          minZ: minZ,
+          maxZ: maxZ,
+          poly: poly,
+          baseRestY: baseRestY,
+          targetY: baseRestY,
+          bounceVel: 0,
+          mesh: mesh,
+          material: mat,
+          preset: preset,
+          F: tileF,
+          k: tileK,
+          status: 'UNPAINTED', // 'UNPAINTED' | 'ACTIVE_PAINTED' | 'OVERLOADED_MUD' | 'MOSAIC_LOCKED' | 'MOSAIC_ACCENT'
+          colorId: -1,
+          strokeOrder: -1,
+          touchU: 0.5,
+          touchV: 0.5,
+          rdGrid: null,
+          rdCanvas: null,
+          rdCtx: null,
+          rdTexture: null,
+          rdActive: false,
+          rdProgress: 0.0,
+          rdFrameCounter: 0,
+          mudBubbleMesh: null
+        };
+
+        mesh.userData.tile = tileObj;
+        tiles.push(tileObj);
+        rowTiles.push(tileObj);
+        tileMeshes.push(mesh);
+      }
+      tileGrid.push(rowTiles);
+    }
+
+    // Invisible forgiving plaza hit catcher right under the mortar bed
+    const plazaHitPlaneGeo = new THREE.PlaneGeometry(PLAZA_W + 0.5, PLAZA_D + 0.5);
+    plazaHitPlaneGeo.rotateX(-Math.PI * 0.5);
+    const plazaHitPlane = new THREE.Mesh(plazaHitPlaneGeo, matContactShadow);
+    plazaHitPlane.position.set(0, 0.06, 0);
+    plazaHitPlane.visible = false;
+    scene.add(plazaHitPlane);
+
+    // =========================================================================
+    // 3D Front Interactive Objects:
+    //   1) Oak & Slate Pattern Easel with 3D Beveled Target Stones & 9 Progress Gems
+    //   2) Ceramic Glaze Palette Bowls (liquid level tracks glaze capacity!)
+    //   3) Wooden Water Tub & Sponge (WashSponge3D)
+    // =========================================================================
+    const easelGroup = new THREE.Group();
+    easelGroup.position.set(-3.65, 0.0, 4.95);
+    easelGroup.rotation.y = 0.34;
+    scene.add(easelGroup);
+    addContactShadow(-3.65, 4.95, 2.5, 1.6, 0.01);
+
+    const easelTilt = new THREE.Group();
+    easelTilt.position.set(0, 1.18, 0);
+    easelTilt.rotation.x = -0.34;
+    easelGroup.add(easelTilt);
+
+    // Oak Frame & Dark Slate Backing
+    const frameBack = new THREE.Mesh(createBeveledBeamGeo(2.28, 1.56, 0.12), matOakWood);
+    frameBack.position.set(0, -0.78, -0.05);
+    frameBack.castShadow = true;
+    easelTilt.add(frameBack);
+
+    const slateFace = new THREE.Mesh(createBeveledBeamGeo(2.04, 1.32, 0.08), matSlateBoard);
+    slateFace.position.set(0, -0.66, 0.01);
+    easelTilt.add(slateFace);
+
+    // Easel A-Frame Legs
+    [-0.85, 0.85].forEach(function (lx) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 1.55, 24), matOakWood);
+      leg.position.set(lx, 0.65, -0.25);
+      leg.rotation.x = 0.22;
+      leg.castShadow = true;
+      easelGroup.add(leg);
+    });
+    const backLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 1.65, 24), matOakWood);
+    backLeg.position.set(0, 0.68, -0.72);
+    backLeg.rotation.x = -0.36;
+    backLeg.castShadow = true;
+    easelGroup.add(backLeg);
+
+    // 9 Carved 3D Progress Gems along Top Oak Beam (3 trios)
+    const easelGemMeshes = [];
+    const gemSphereGeo = new THREE.SphereGeometry(0.075, 24, 18);
+    const bezelGeo = new THREE.TorusGeometry(0.082, 0.02, 16, 24);
+    for (let g = 0; g < 9; g++) {
+      const stageGrp = Math.floor(g / 3);
+      const gx = -0.88 + g * 0.20 + stageGrp * 0.08;
+      const bezel = new THREE.Mesh(bezelGeo, matBrass);
+      bezel.position.set(gx, 0.85, 0.04);
+      easelTilt.add(bezel);
+
+      const gem = new THREE.Mesh(gemSphereGeo, matPorcelainWhite);
+      gem.position.set(gx, 0.85, 0.05);
+      easelTilt.add(gem);
+      easelGemMeshes.push(gem);
+    }
+
+    const easelPreviewContainer = new THREE.Group();
+    easelPreviewContainer.position.set(0, 0.0, 0.08);
+    easelTilt.add(easelPreviewContainer);
+
+    // 2) 3D Glaze Bowls Stand (Front-Center/Right)
+    const paletteStandGroup = new THREE.Group();
+    paletteStandGroup.position.set(1.75, 0, 4.95);
+    scene.add(paletteStandGroup);
+    addContactShadow(1.75, 4.95, 3.2, 1.4, 0.01);
+
+    const standPlank = new THREE.Mesh(createBeveledBeamGeo(2.85, 0.16, 0.96), matOakWood);
+    standPlank.position.y = 0.0;
+    standPlank.castShadow = true;
+    standPlank.receiveShadow = true;
+    paletteStandGroup.add(standPlank);
+
+    const bowlPts = [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.32, 0.0),
+      new THREE.Vector2(0.42, 0.14),
+      new THREE.Vector2(0.44, 0.30),
+      new THREE.Vector2(0.37, 0.32),
+      new THREE.Vector2(0.33, 0.12),
+      new THREE.Vector2(0.01, 0.10)
+    ];
+    const bowlLatheGeo = new THREE.LatheGeometry(bowlPts, 32);
+    const liquidGeo = new THREE.CylinderGeometry(0.34, 0.30, 0.08, 28);
+    const selectRingGeo = new THREE.TorusGeometry(0.47, 0.032, 16, 32);
+    selectRingGeo.rotateX(Math.PI * 0.5);
+
+    const bowlSlots3D = [];
+    const clickableControlMeshes = [];
+
+    for (let b = 0; b < 5; b++) {
+      const bGrp = new THREE.Group();
+      paletteStandGroup.add(bGrp);
+
+      const bowlMesh = new THREE.Mesh(bowlLatheGeo, matPorcelainWhite);
+      bowlMesh.castShadow = true;
+      bowlMesh.receiveShadow = true;
+      bGrp.add(bowlMesh);
+
+      const liqMesh = new THREE.Mesh(liquidGeo, getCeramicGlazeMaterial(b, 'STD'));
+      liqMesh.position.y = 0.22;
+      bGrp.add(liqMesh);
+
+      const ringMesh = new THREE.Mesh(selectRingGeo, matBrass);
+      ringMesh.position.y = 0.05;
+      ringMesh.visible = false;
+      bGrp.add(ringMesh);
+
+      const slotObj = {
+        slotIndex: b,
+        colorId: b,
+        group: bGrp,
+        bowlMesh: bowlMesh,
+        liquidMesh: liqMesh,
+        ringMesh: ringMesh,
+        active: false
+      };
+      bowlMesh.userData.controlType = 'GLAZE_BOWL';
+      bowlMesh.userData.slotObj = slotObj;
+      liqMesh.userData.controlType = 'GLAZE_BOWL';
+      liqMesh.userData.slotObj = slotObj;
+      clickableControlMeshes.push(bowlMesh, liqMesh);
+      bowlSlots3D.push(slotObj);
+    }
+
+    // 3) 3D Wooden Water Tub & Porous Wash Sponge (Front-Right)
+    const washTubGroup = new THREE.Group();
+    washTubGroup.position.set(4.15, 0, 4.88);
+    scene.add(washTubGroup);
+    addContactShadow(4.15, 4.88, 1.5, 1.5, 0.01);
+
+    const tubPts = [
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.46, 0.0),
+      new THREE.Vector2(0.54, 0.52),
+      new THREE.Vector2(0.48, 0.54),
+      new THREE.Vector2(0.41, 0.10),
+      new THREE.Vector2(0.01, 0.10)
+    ];
+    const tubMesh = new THREE.Mesh(new THREE.LatheGeometry(tubPts, 32), matOakWood);
+    tubMesh.castShadow = true;
+    tubMesh.receiveShadow = true;
+    washTubGroup.add(tubMesh);
+
+    [0.18, 0.40].forEach(function (hy) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.49 + hy * 0.09, 0.024, 16, 32), matBrass);
+      hoop.rotation.x = Math.PI * 0.5;
+      hoop.position.y = hy;
+      washTubGroup.add(hoop);
+    });
+
+    const tubWater = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.43, 0.06, 28), matWater);
+    tubWater.position.y = 0.44;
+    washTubGroup.add(tubWater);
+
+    // Beveled porous sponge floating on the water tub
+    const spongeShape = new THREE.Shape();
+    spongeShape.moveTo(-0.24, -0.16);
+    spongeShape.quadraticCurveTo(0, -0.20, 0.24, -0.16);
+    spongeShape.quadraticCurveTo(0.28, 0, 0.24, 0.16);
+    spongeShape.quadraticCurveTo(0, 0.20, -0.24, 0.16);
+    spongeShape.quadraticCurveTo(-0.28, 0, -0.24, -0.16);
+    const spongeGeo = new THREE.ExtrudeGeometry(spongeShape, {
+      depth: 0.15,
+      bevelEnabled: true,
+      bevelThickness: 0.04,
+      bevelSize: 0.04,
+      bevelSegments: 4
+    });
+    normalizeExtrudeUVs(spongeGeo);
+    spongeGeo.rotateX(-Math.PI * 0.5);
+    const spongeMesh = new THREE.Mesh(spongeGeo, matSponge);
+    spongeMesh.position.set(0, 0.49, 0);
+    spongeMesh.castShadow = true;
+    washTubGroup.add(spongeMesh);
+
+    [tubMesh, tubWater, spongeMesh].forEach(function (m) {
+      m.userData.controlType = 'WASH_SPONGE';
+      clickableControlMeshes.push(m);
+    });
+
+    // =========================================================================
+    // Tileu Creature Manager & Sympathetic Fountain Chain Callback
+    // =========================================================================
+    const tileuManager = TileuCreatures.createTileuManager(scene, matBank, function (arrivedLeader, totalCount) {
+      // Multi-entity propagation: settled Tileu increases Fountain water jet height!
+      fountainJetLevel = Math.min(2.6, 1.0 + totalCount * 0.16);
+    });
+
+    // =========================================================================
+    // Game State Machine & Multi-Step Propagation Rules
+    // =========================================================================
+    const gameState = {
+      puzzleIndex: 0, // 0..8, >=9 is Endless Free Play
+      freePlayCycle: 0,
+      currentPuzzle: null,
+      activePalette: [0],
+      selectedColorId: 0,
+      strokeCounter: 0,
+      boardState: 'PLAYING', // 'PLAYING' | 'SHAPE_MISMATCH' | 'OVERLOAD_BLOCKED'
+      lastTerminalStateId: 'STATE_INITIAL_READY',
+      canPaintNewTiles: true,
+      washSpongeState: 'RESTING', // 'RESTING' | 'READY_ACTIVE'
+      easelWobbleTimer: 0,
+      easelCelebrateTimer: 0,
+      easelPreviewStones: [],
+      idleHintTimer: 0,
+      cameraControlMode: false, // false: Brush paint (background orbits), true: Full-screen 3D Orbit
+      suppressSound: false
+    };
+
+    const mudSphereGeo = new THREE.SphereGeometry(0.14, 24, 18);
+
+    // Paint or clear a tile's 512x512 Gray-Scott texture
+    function ensureTileDynamicCanvas(tile) {
+      if (!tile.rdCanvas) {
+        tile.rdCanvas = document.createElement('canvas');
+        tile.rdCanvas.width = GrayScottEngine.TEX_SIZE;
+        tile.rdCanvas.height = GrayScottEngine.TEX_SIZE;
+        tile.rdCtx = tile.rdCanvas.getContext('2d');
+        tile.rdTexture = new THREE.CanvasTexture(tile.rdCanvas);
+        tile.rdTexture.encoding = THREE.sRGBEncoding;
+      }
+      if (!tile.paintedMat) {
+        tile.paintedMat = new THREE.MeshStandardMaterial({
+          name: 'mat_plaza_flagstone_painted_' + tile.id,
+          map: tile.rdTexture,
+          bumpMap: tile.preset.bumpMap,
+          bumpScale: 0.032,
+          roughnessMap: tile.preset.roughnessMap,
+          roughness: 0.24,
+          metalness: 0.08
+        });
+      }
+      tile.material = tile.paintedMat;
+      tile.mesh.material = tile.paintedMat;
+      if (!tile.rdGrid) {
+        tile.rdGrid = GrayScottEngine.createSimulationGrid(2000 + tile.id * 97, tile.F, tile.k);
+      }
+    }
+
+    function setTileDry(tile) {
+      tile.status = 'UNPAINTED';
+      tile.colorId = -1;
+      tile.strokeOrder = -1;
+      tile.rdActive = false;
+      tile.rdProgress = 0.0;
+      tile.targetY = tile.baseRestY;
+      tile.material = tile.preset.sharedDryMat;
+      tile.mesh.material = tile.preset.sharedDryMat;
+      if (tile.mudBubbleMesh) {
+        mudBubbleGroup.remove(tile.mudBubbleMesh);
+        tile.mudBubbleMesh = null;
+      }
+    }
+
+    function startTileGrayScottBloom(tile, colorId, touchU, touchV, instantComplete) {
+      ensureTileDynamicCanvas(tile);
+      tile.status = 'ACTIVE_PAINTED';
+      tile.colorId = colorId;
+      tile.strokeOrder = ++gameState.strokeCounter;
+      tile.touchU = Math.max(0.08, Math.min(0.92, touchU !== undefined ? touchU : 0.5));
+      tile.touchV = Math.max(0.08, Math.min(0.92, touchV !== undefined ? touchV : 0.5));
+      tile.targetY = tile.baseRestY + 0.035;
+      tile.bounceVel = 0.12;
+
+      GrayScottEngine.seedGridInitial(tile.rdGrid, tile.touchU, tile.touchV);
+      if (instantComplete) {
+        GrayScottEngine.stepGrayScott(tile.rdGrid, GrayScottEngine.LIVE_TOTAL_ITERATIONS);
+        tile.rdProgress = 1.0;
+        tile.rdActive = false;
+      } else {
+        // Immediate 42-step initial nucleation so touch center is richly colored on frame 1!
+        GrayScottEngine.stepGrayScott(tile.rdGrid, 42);
+        tile.rdProgress = 0.24;
+        tile.rdActive = true;
+        tile.rdFrameCounter = 0;
+      }
+
+      const pal = OKLCH.GLAZE_PALETTES[colorId % OKLCH.GLAZE_PALETTES.length];
+      GrayScottEngine.renderFieldToTileCanvas(
+        tile.rdCtx,
+        tile.rdGrid,
+        pal,
+        tile.rdProgress,
+        tile.touchU,
+        tile.touchV,
+        gsGrainCanvas,
+        'active'
+      );
+      tile.rdTexture.needsUpdate = true;
+      tile.material.map = tile.rdTexture;
+      tile.material.roughness = 0.24;
+      tile.material.metalness = 0.08;
+      tile.material.needsUpdate = true;
+    }
+
+    function convertTileToOverloadMud(tile) {
+      ensureTileDynamicCanvas(tile);
+      tile.status = 'OVERLOADED_MUD';
+      tile.rdActive = false;
+      tile.rdProgress = 1.0;
+      tile.targetY = tile.baseRestY - 0.01;
+      GrayScottEngine.stepGrayScott(tile.rdGrid, 80);
+      GrayScottEngine.renderFieldToTileCanvas(
+        tile.rdCtx,
+        tile.rdGrid,
+        null,
+        1.0,
+        tile.touchU,
+        tile.touchV,
+        gsGrainCanvas,
+        'mud'
+      );
+      tile.rdTexture.needsUpdate = true;
+      tile.material.map = tile.rdTexture;
+      tile.material.roughness = 0.76;
+      tile.material.metalness = 0.03;
+
+      if (!tile.mudBubbleMesh) {
+        const bGroup = new THREE.Group();
+        bGroup.position.set(tile.cx, 0.21, tile.cz);
+        for (let k = 0; k < 2; k++) {
+          const sp = new THREE.Mesh(mudSphereGeo, matOverloadMudBubble);
+          sp.position.set((k === 0 ? -0.11 : 0.12), k * 0.07, (k === 0 ? 0.06 : -0.08));
+          sp.scale.setScalar(k === 0 ? 1.0 : 0.68);
+          sp.castShadow = true;
+          bGroup.add(sp);
+        }
+        bGroup.userData.phase = tile.id * 0.9;
+        mudBubbleGroup.add(bGroup);
+        tile.mudBubbleMesh = bGroup;
+      }
+    }
+
+    function lockTileAsMosaic(tile, isPrimaryTarget) {
+      ensureTileDynamicCanvas(tile);
+      if (tile.rdGrid.iterations < 320) {
+        GrayScottEngine.stepGrayScott(tile.rdGrid, 320 - tile.rdGrid.iterations);
+      }
+      tile.status = isPrimaryTarget ? 'MOSAIC_LOCKED' : 'MOSAIC_ACCENT';
+      tile.rdActive = false;
+      tile.rdProgress = 1.0;
+      tile.targetY = tile.baseRestY + (isPrimaryTarget ? 0.062 : 0.038);
+      tile.bounceVel = isPrimaryTarget ? 0.22 : 0.14;
+
+      const pal = OKLCH.GLAZE_PALETTES[tile.colorId % OKLCH.GLAZE_PALETTES.length];
+      GrayScottEngine.renderFieldToTileCanvas(
+        tile.rdCtx,
+        tile.rdGrid,
+        pal,
+        1.0,
+        tile.touchU,
+        tile.touchV,
+        gsGrainCanvas,
+        isPrimaryTarget ? 'locked' : 'active'
+      );
+      tile.rdTexture.needsUpdate = true;
+      tile.material.map = tile.rdTexture;
+      tile.material.roughness = isPrimaryTarget ? 0.17 : 0.23;
+      tile.material.metalness = 0.10;
+    }
+
+    // =========================================================================
+    // Build & Display Current Puzzle on the 3D Easel & Update Wordless HUD
+    // =========================================================================
+    const hudSwatchBar = document.getElementById('palette-swatch-bar');
+    const hudGemPips = document.querySelectorAll('.gem-pip');
+    const btnSpongeHud = document.getElementById('btn-wash-sponge');
+
+    function buildFreePlayPuzzle(cycle) {
+      const cA = cycle % 5;
+      const cB = (cycle + 2) % 5;
+      const templates = [
+        [
+          [0, 0, cA], [1, 0, cA], [2, 0, cA],
+          [0, 1, cB], [1, 1, cB], [2, 1, cB]
+        ],
+        [
+                    [1, 0, cA],
+          [0, 1, cB], [1, 1, cA], [2, 1, cB],
+                    [1, 2, cA]
+        ],
+        [
+          [0, 0, cA], [1, 0, cB],
+          [0, 1, cB], [1, 1, cA],
+          [0, 2, cA], [1, 2, cB]
+        ]
+      ];
+      return {
+        stage: 3,
+        anchorCol: (cycle * 3) % 9,
+        anchorRow: (cycle * 2) % 6,
+        palette: [cA, cB],
+        cells: templates[cycle % templates.length],
+        isFreePlay: true
+      };
+    }
+
+    function rebuildEasel3DPreview(puzzle) {
+      while (easelPreviewContainer.children.length > 0) {
+        easelPreviewContainer.remove(easelPreviewContainer.children[0]);
+      }
+      gameState.easelPreviewStones = [];
+
+      let maxCol = 0;
+      let maxRow = 0;
+      puzzle.cells.forEach(function (cell) {
+        if (cell[0] > maxCol) maxCol = cell[0];
+        if (cell[1] > maxRow) maxRow = cell[1];
+      });
+
+      const spanW = maxCol + 1;
+      const spanH = maxRow + 1;
+      const scaleStep = Math.min(0.38, 1.55 / Math.max(spanW, spanH + 0.4));
+
+      puzzle.cells.forEach(function (cell) {
+        const dc = cell[0];
+        const dr = cell[1];
+        const colId = cell[2];
+
+        // Use exact polygonal cut from the canonical plaza flagstone so players can spot the stone silhouette!
+        const refCol = Math.min(GRID_COLS - 1, puzzle.anchorCol + dc);
+        const refRow = Math.min(GRID_ROWS - 1, puzzle.anchorRow + dr);
+        const refTile = tileGrid[refRow][refCol];
+
+        const sh = new THREE.Shape();
+        const sc = scaleStep / 0.82;
+        sh.moveTo(refTile.poly[0].x * sc, -refTile.poly[0].z * sc);
+        sh.lineTo(refTile.poly[1].x * sc, -refTile.poly[1].z * sc);
+        sh.lineTo(refTile.poly[2].x * sc, -refTile.poly[2].z * sc);
+        sh.lineTo(refTile.poly[3].x * sc, -refTile.poly[3].z * sc);
+        sh.closePath();
+
+        const miniGeo = new THREE.ExtrudeGeometry(sh, {
+          depth: 0.06,
+          bevelEnabled: true,
+          bevelThickness: 0.018,
+          bevelSize: 0.016,
+          bevelSegments: 3
+        });
+        normalizeExtrudeUVs(miniGeo);
+
+        const miniMesh = new THREE.Mesh(miniGeo, getCeramicGlazeMaterial(colId, 'STD'));
+        const px = (dc - maxCol * 0.5) * scaleStep;
+        const py = (maxRow * 0.5 - dr) * scaleStep;
+        miniMesh.position.set(px, py, 0);
+        miniMesh.castShadow = true;
+        easelPreviewContainer.add(miniMesh);
+
+        gameState.easelPreviewStones.push({
+          dc: dc,
+          dr: dr,
+          colorId: colId,
+          mesh: miniMesh,
+          baseZ: 0,
+          resonating: false
+        });
+      });
+
+      // Update 9 3D Easel Gems + Bottom-Left HUD Gems
+      for (let i = 0; i < 9; i++) {
+        const cleared = i < gameState.puzzleIndex;
+        const isCurrent = i === gameState.puzzleIndex;
+        easelGemMeshes[i].material = cleared
+          ? getCeramicGlazeMaterial(1, 'STD')
+          : isCurrent
+          ? matBrass
+          : matPorcelainWhite;
+        easelGemMeshes[i].scale.setScalar(cleared ? 1.18 : isCurrent ? 1.08 : 0.85);
+
+        if (hudGemPips[i]) {
+          hudGemPips[i].classList.toggle('cleared', cleared);
+          hudGemPips[i].classList.toggle('active-current', isCurrent);
+        }
+      }
+    }
+
+    function rebuildPaletteControls(puzzle) {
+      const pal = puzzle.isFreePlay ? [0, 1, 2, 3, 4] : puzzle.palette.slice();
+      gameState.activePalette = pal;
+      gameState.selectedColorId = pal[0];
+
+      // Position active 3D Ceramic Glaze Bowls on the front oak stand
+      const count = pal.length;
+      const spacing = count <= 2 ? 0.98 : 0.54;
+      for (let i = 0; i < 5; i++) {
+        const slot = bowlSlots3D[i];
+        if (i < count) {
+          const cid = pal[i];
+          slot.active = true;
+          slot.colorId = cid;
+          slot.group.visible = true;
+          slot.group.position.set((i - (count - 1) * 0.5) * spacing, 0.16, 0);
+          slot.liquidMesh.material = getCeramicGlazeMaterial(cid, 'STD');
+          slot.ringMesh.visible = cid === gameState.selectedColorId;
+        } else {
+          slot.active = false;
+          slot.group.visible = false;
+        }
+      }
+
+      // Sync wordless bottom-right swatch buttons
+      if (hudSwatchBar) {
+        hudSwatchBar.innerHTML = '';
+        pal.forEach(function (cid) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'swatch-btn' + (cid === gameState.selectedColorId ? ' selected' : '');
+          btn.style.backgroundColor = OKLCH.GLAZE_PALETTES[cid].css;
+          btn.setAttribute('aria-label', 'color');
+          btn.addEventListener('pointerdown', function (ev) {
+            ev.stopPropagation();
+            selectBrushColor(cid);
+          });
+          hudSwatchBar.appendChild(btn);
+        });
+      }
+    }
+
+    function selectBrushColor(colorId) {
+      gameState.selectedColorId = colorId;
+      if (!gameState.suppressSound) {
+        SoundFX.playSwatchSwitch(colorId);
+      }
+      bowlSlots3D.forEach(function (slot) {
+        if (!slot.active) return;
+        const sel = slot.colorId === colorId;
+        slot.ringMesh.visible = sel;
+        slot.group.position.y = sel ? 0.23 : 0.16;
+      });
+      if (hudSwatchBar) {
+        const btns = hudSwatchBar.querySelectorAll('.swatch-btn');
+        gameState.activePalette.forEach(function (cid, idx) {
+          if (btns[idx]) {
+            btns[idx].classList.toggle('selected', cid === colorId);
+          }
+        });
+      }
+    }
+
+    function loadPuzzle(index) {
+      gameState.puzzleIndex = index;
+      if (index < PUZZLE_DEFS.length) {
+        gameState.currentPuzzle = PUZZLE_DEFS[index];
+      } else {
+        gameState.currentPuzzle = buildFreePlayPuzzle(gameState.freePlayCycle++);
+      }
+      gameState.boardState = 'PLAYING';
+      gameState.canPaintNewTiles = true;
+      gameState.washSpongeState = 'RESTING';
+      gameState.idleHintTimer = 0;
+      if (btnSpongeHud) btnSpongeHud.classList.remove('sponge-alert');
+
+      rebuildEasel3DPreview(gameState.currentPuzzle);
+      rebuildPaletteControls(gameState.currentPuzzle);
+      updateBowlGlazeCapacityVisuals();
+    }
+
+    function getActivePaintedTiles() {
+      const list = [];
+      for (let i = 0; i < tiles.length; i++) {
+        if (tiles[i].status === 'ACTIVE_PAINTED' || tiles[i].status === 'OVERLOADED_MUD') {
+          list.push(tiles[i]);
+        }
+      }
+      return list;
+    }
+
+    // Element B1: 3D Ceramic Glaze Bowls liquid level continuously reflects active painted glaze load!
+    function updateBowlGlazeCapacityVisuals() {
+      const puz = gameState.currentPuzzle;
+      if (!puz) return;
+      const limit = puz.cells.length + MAX_EXTRA_ALLOWANCE;
+      const used = getActivePaintedTiles().length;
+      const remainRatio = Math.max(0.08, 1.0 - used / Math.max(1, limit));
+      bowlSlots3D.forEach(function (slot) {
+        if (!slot.active) return;
+        slot.liquidMesh.position.y = 0.11 + remainRatio * 0.13;
+        slot.liquidMesh.scale.set(0.88 + remainRatio * 0.12, 1.0, 0.88 + remainRatio * 0.12);
+      });
+    }
+
+    // =========================================================================
+    // Pattern Cluster Matcher & Multi-Step State Transition Evaluator
+    // =========================================================================
+    function findMatchedTargetCluster() {
+      const puz = gameState.currentPuzzle;
+      if (!puz) return null;
+
+      let maxCol = 0;
+      let maxRow = 0;
+      puz.cells.forEach(function (c) {
+        if (c[0] > maxCol) maxCol = c[0];
+        if (c[1] > maxRow) maxRow = c[1];
+      });
+
+      // Build candidate origins: check canonical anchor first so exact stone-cut discovery takes priority,
+      // then allow any valid translation (c0, r0) across the 13x9 flagstone plaza!
+      const origins = [];
+      if (puz.anchorCol + maxCol < GRID_COLS && puz.anchorRow + maxRow < GRID_ROWS) {
+        origins.push({ c0: puz.anchorCol, r0: puz.anchorRow, isCanonical: true });
+      }
+      for (let r0 = 0; r0 <= GRID_ROWS - 1 - maxRow; r0++) {
+        for (let c0 = 0; c0 <= GRID_COLS - 1 - maxCol; c0++) {
+          if (c0 === puz.anchorCol && r0 === puz.anchorRow) continue;
+          origins.push({ c0: c0, r0: r0, isCanonical: false });
+        }
+      }
+
+      // Also track best partial resonance to light up matching stones on the 3D Easel!
+      let bestResonanceSet = [];
+
+      for (let o = 0; o < origins.length; o++) {
+        const orig = origins[o];
+        const matched = [];
+        const partialIndices = [];
+        let allMatch = true;
+
+        for (let k = 0; k < puz.cells.length; k++) {
+          const cell = puz.cells[k];
+          const t = tileGrid[orig.r0 + cell[1]][orig.c0 + cell[0]];
+          if (t.status === 'ACTIVE_PAINTED' && t.colorId === cell[2]) {
+            matched.push({ tile: t, dc: cell[0], dr: cell[1], maxCol: maxCol, maxRow: maxRow });
+            partialIndices.push(k);
+          } else {
+            allMatch = false;
+          }
+        }
+
+        if (partialIndices.length > bestResonanceSet.length) {
+          bestResonanceSet = partialIndices;
+        }
+
+        if (allMatch) {
+          gameState.easelPreviewStones.forEach(function (es) {
+            es.resonating = true;
+          });
+          return {
+            originCol: orig.c0,
+            originRow: orig.r0,
+            isCanonical: orig.isCanonical,
+            entries: matched
+          };
+        }
+      }
+
+      // Update partial resonance glow on 3D Easel stones
+      gameState.easelPreviewStones.forEach(function (es, idx) {
+        es.resonating = bestResonanceSet.indexOf(idx) !== -1;
+      });
+
+      return null;
+    }
+
+    // Group extra active tiles into connected 4-neighbor components and classify adjacent vs separate clusters
+    function analyzeExtraTiles(matchedEntries, allActiveTiles) {
+      const targetIds = {};
+      matchedEntries.forEach(function (e) {
+        targetIds[e.tile.id] = true;
+      });
+
+      const extras = allActiveTiles.filter(function (t) {
+        return !targetIds[t.id];
+      });
+
+      if (extras.length === 0) {
+        return { extras: [], adjacentCount: 0, separateClusters: [] };
+      }
+
+      const visited = {};
+      const adjacentExtras = [];
+      const separateClusters = [];
+
+      for (let i = 0; i < extras.length; i++) {
+        const start = extras[i];
+        if (visited[start.id]) continue;
+
+        const queue = [start];
+        visited[start.id] = true;
+        const comp = [];
+        let touchesTarget = false;
+
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          comp.push(cur);
+
+          const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+          for (let d = 0; d < dirs.length; d++) {
+            const nc = cur.col + dirs[d][0];
+            const nr = cur.row + dirs[d][1];
+            if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= GRID_ROWS) continue;
+            const nb = tileGrid[nr][nc];
+            if (targetIds[nb.id]) {
+              touchesTarget = true;
+            } else if (!visited[nb.id] && nb.status === 'ACTIVE_PAINTED') {
+              visited[nb.id] = true;
+              queue.push(nb);
+            }
+          }
+        }
+
+        if (touchesTarget && comp.length <= 2 && separateClusters.length > 0) {
+          comp.forEach(function (t) { adjacentExtras.push(t); });
+        } else {
+          // Separate little shape -> spawns a ChibiTileu companion AND stays as MOSAIC_ACCENT!
+          // (If adjacent single extra and no separate cluster yet, still record both scale boost & chibi companion!)
+          if (touchesTarget) {
+            comp.forEach(function (t) { adjacentExtras.push(t); });
+          }
+          let sumX = 0;
+          let sumZ = 0;
+          comp.forEach(function (t) {
+            sumX += t.cx;
+            sumZ += t.cz;
+          });
+          separateClusters.push({
+            tiles: comp,
+            size: comp.length,
+            colorId: comp[0].colorId,
+            x: sumX / comp.length,
+            z: sumZ / comp.length
+          });
+        }
+      }
+
+      return {
+        extras: extras,
+        adjacentCount: adjacentExtras.length,
+        separateClusters: separateClusters
+      };
+    }
+
+    // Determine starting tile morphology ('NORTH_CREST', 'WEST_SWIRL', 'EAST_BLOSSOM', 'CENTER_CROWN')
+    function classifyFirstTouchedOrigin(matchedEntries) {
+      let firstEntry = matchedEntries[0];
+      for (let i = 1; i < matchedEntries.length; i++) {
+        if (matchedEntries[i].tile.strokeOrder < firstEntry.tile.strokeOrder) {
+          firstEntry = matchedEntries[i];
+        }
+      }
+      const dc = firstEntry.dc;
+      const dr = firstEntry.dr;
+      const maxCol = firstEntry.maxCol;
+      const maxRow = firstEntry.maxRow;
+
+      if (dr === 0 && dc <= Math.ceil(maxCol * 0.5)) return 'NORTH_CREST';
+      if (dc === 0) return 'WEST_SWIRL';
+      if (dc === maxCol) return 'EAST_BLOSSOM';
+      return 'CENTER_CROWN';
+    }
+
+    function evaluateBoardStateAfterInput(isPointerRelease) {
+      if (gameState.boardState === 'OVERLOAD_BLOCKED') {
+        const remainingMud = tiles.filter(function (t) { return t.status === 'OVERLOADED_MUD'; });
+        if (remainingMud.length === 0) {
+          gameState.boardState = 'PLAYING';
+          gameState.canPaintNewTiles = true;
+          gameState.washSpongeState = 'RESTING';
+          gameState.lastTerminalStateId = 'STATE_RECOVERED_READY';
+          if (btnSpongeHud) btnSpongeHud.classList.remove('sponge-alert');
+        }
+        updateBowlGlazeCapacityVisuals();
+        return gameState.lastTerminalStateId;
+      }
+
+      const puz = gameState.currentPuzzle;
+      const activeTiles = getActivePaintedTiles();
+      updateBowlGlazeCapacityVisuals();
+
+      // 1. Check Target Pattern Completion first!
+      const match = findMatchedTargetCluster();
+      if (match !== null) {
+        const extraInfo = analyzeExtraTiles(match.entries, activeTiles);
+        if (extraInfo.extras.length <= MAX_EXTRA_ALLOWANCE) {
+          // Lock target stones as permanent raised glazed mosaic (Accumulation 1)
+          let sumX = 0;
+          let sumZ = 0;
+          const colorCounts = {};
+          match.entries.forEach(function (e) {
+            lockTileAsMosaic(e.tile, true);
+            sumX += e.tile.cx;
+            sumZ += e.tile.cz;
+            colorCounts[e.tile.colorId] = (colorCounts[e.tile.colorId] || 0) + 1;
+          });
+
+          // Lock extra painted stones as secondary mini-mosaic accents!
+          extraInfo.extras.forEach(function (et) {
+            lockTileAsMosaic(et, false);
+          });
+
+          const sortedColors = Object.keys(colorCounts)
+            .map(Number)
+            .sort(function (a, b) { return colorCounts[b] - colorCounts[a]; });
+          const primaryCol = sortedColors[0];
+          const secondaryCol = sortedColors.length > 1
+            ? sortedColors[1]
+            : (extraInfo.extras.length > 0 ? extraInfo.extras[0].colorId : primaryCol);
+
+          const originType = classifyFirstTouchedOrigin(match.entries);
+          const stageBaseScale = puz.stage === 1 ? 0.88 : puz.stage === 2 ? 1.14 : 1.26;
+          const finalScale = stageBaseScale + extraInfo.extras.length * 0.075;
+
+          // Spawn Tileu (+ ChibiTileu followers if extra clusters exist!) -> Accumulation 2
+          tileuManager.spawnFlock({
+            x: sumX / match.entries.length,
+            z: sumZ / match.entries.length,
+            originType: originType,
+            primaryColorId: primaryCol,
+            secondaryColorId: secondaryCol,
+            hasBellyBand: sortedColors.length > 1 || extraInfo.extras.length > 0,
+            scale: finalScale,
+            chibiClusters: extraInfo.separateClusters
+          });
+
+          if (!gameState.suppressSound) {
+            SoundFX.playTileuBirth(finalScale, extraInfo.separateClusters.length);
+          }
+
+          gameState.easelCelebrateTimer = 0.75;
+
+          // Mutually exclusive terminal states A vs B depending on extra tiles!
+          if (extraInfo.extras.length === 0) {
+            gameState.lastTerminalStateId = 'STATE_EXACT_BIRTH';
+          } else {
+            gameState.lastTerminalStateId = 'STATE_CLUSTER_SYMBIOSIS_BIRTH';
+          }
+
+          loadPuzzle(gameState.puzzleIndex + 1);
+          return gameState.lastTerminalStateId;
+        }
+      }
+
+      // 2. Check Un-Autocorrected Overload Failure State (Terminal State C: STATE_GLAZE_OVERLOAD_STALL)
+      const overloadThreshold = puz.cells.length + MAX_EXTRA_ALLOWANCE;
+      if (activeTiles.length > overloadThreshold) {
+        gameState.boardState = 'OVERLOAD_BLOCKED';
+        gameState.canPaintNewTiles = false;
+        gameState.washSpongeState = 'READY_ACTIVE';
+        gameState.lastTerminalStateId = 'STATE_GLAZE_OVERLOAD_STALL';
+
+        activeTiles.forEach(function (t) {
+          convertTileToOverloadMud(t);
+        });
+
+        if (btnSpongeHud) btnSpongeHud.classList.add('sponge-alert');
+        if (!gameState.suppressSound) {
+          SoundFX.playOverloadBubble();
+        }
+        updateBowlGlazeCapacityVisuals();
+        return gameState.lastTerminalStateId;
+      }
+
+      // 3. Check Exact-Count Shape Mismatch Idle State (Terminal State D: STATE_MISMATCH_IDLE, no auto-reset!)
+      if (isPointerRelease && activeTiles.length === puz.cells.length && match === null) {
+        gameState.boardState = 'SHAPE_MISMATCH';
+        gameState.easelWobbleTimer = 0.55;
+        gameState.lastTerminalStateId = 'STATE_MISMATCH_IDLE';
+        return gameState.lastTerminalStateId;
+      }
+
+      gameState.boardState = 'PLAYING';
+      return gameState.lastTerminalStateId;
+    }
+
+    // Wash Sponge Action: washes away uncommitted active paint & overloaded mud (never touches locked mosaics!)
+    function triggerSpongeWash() {
+      let washedAny = false;
+      for (let i = 0; i < tiles.length; i++) {
+        if (tiles[i].status === 'ACTIVE_PAINTED' || tiles[i].status === 'OVERLOADED_MUD') {
+          setTileDry(tiles[i]);
+          washedAny = true;
+        }
+      }
+      gameState.boardState = 'PLAYING';
+      gameState.canPaintNewTiles = true;
+      gameState.washSpongeState = 'RESTING';
+      gameState.easelPreviewStones.forEach(function (es) { es.resonating = false; });
+      if (btnSpongeHud) btnSpongeHud.classList.remove('sponge-alert');
+      updateBowlGlazeCapacityVisuals();
+      if (washedAny && !gameState.suppressSound) {
+        SoundFX.playSpongeSplash();
+      }
+      spongeMesh.position.y = 0.68;
+      return washedAny;
+    }
+
+    // Core tile input handler driven directly by coordinate (col, row, localU, localV) & gesture phase
+    function interactWithTile(tile, localU, localV, isInitialTap, instantRD) {
+      if (!tile) return null;
+      gameState.idleHintTimer = 0;
+
+      // Locked completed primary mosaics stay permanent; tap gives a gentle happy stone chime bounce
+      if (tile.status === 'MOSAIC_LOCKED') {
+        if (isInitialTap) {
+          tile.bounceVel = 0.09;
+          if (!gameState.suppressSound) SoundFX.playTileTap(tile.id, tile.colorId);
+        }
+        return gameState.lastTerminalStateId;
+      }
+
+      // When in STATE_GLAZE_OVERLOAD_STALL, painting new unpainted tiles is disabled (no auto-correction!);
+      // tapping or scrubbing an OVERLOADED_MUD tile scrubs that tile clean!
+      if (gameState.boardState === 'OVERLOAD_BLOCKED') {
+        if (tile.status === 'OVERLOADED_MUD') {
+          setTileDry(tile);
+          if (!gameState.suppressSound) SoundFX.playTileUnpaint();
+          return evaluateBoardStateAfterInput(false);
+        }
+        return gameState.lastTerminalStateId;
+      }
+
+      // Normal / Mismatch play state:
+      // Every direct tap on an unlocked tile ALWAYS changes its color:
+      //   - UNPAINTED / MOSAIC_ACCENT -> paints with selectedColorId
+      //   - ACTIVE_PAINTED:
+      //       In multi-color stage, cycles Color A -> Color B -> Clean dry stone;
+      //       In single-color stage, toggles back to Clean dry stone!
+      // During drag (isInitialTap === false), smoothly paints UNPAINTED / MOSAIC_ACCENT tiles with selectedColorId.
+      if (tile.status === 'UNPAINTED' || tile.status === 'MOSAIC_ACCENT') {
+        if (!gameState.canPaintNewTiles) return gameState.lastTerminalStateId;
+        startTileGrayScottBloom(tile, gameState.selectedColorId, localU, localV, !!instantRD);
+        if (!gameState.suppressSound) {
+          SoundFX.playTileTap(getActivePaintedTiles().length, gameState.selectedColorId);
+        }
+        return evaluateBoardStateAfterInput(false);
+      } else if (tile.status === 'ACTIVE_PAINTED' && isInitialTap) {
+        const pal = gameState.activePalette;
+        if (pal.length >= 2) {
+          const curIdx = pal.indexOf(tile.colorId);
+          if (curIdx >= 0 && curIdx < pal.length - 1) {
+            const nextColor = pal[curIdx + 1];
+            startTileGrayScottBloom(tile, nextColor, localU, localV, !!instantRD);
+            if (!gameState.suppressSound) SoundFX.playTileTap(getActivePaintedTiles().length, nextColor);
+          } else {
+            setTileDry(tile);
+            if (!gameState.suppressSound) SoundFX.playTileUnpaint();
+          }
+        } else {
+          setTileDry(tile);
+          if (!gameState.suppressSound) SoundFX.playTileUnpaint();
+        }
+        return evaluateBoardStateAfterInput(false);
+      }
+
+      return gameState.lastTerminalStateId;
+    }
+
+    // =========================================================================
+    // Pointer Raycasting (Tap & Drag Only: Forgiving Tile Painting + True 3D Camera Orbit)
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+
+    const pointerState = {
+      down: false,
+      pointerId: null,
+      mode: 'NONE', // 'PAINT' | 'ORBIT'
+      lastX: 0,
+      lastY: 0,
+      visitedInStroke: {}
+    };
+
+    function updateNDC(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      ndc.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      ndc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+    }
+
+    function pickTileForgiving() {
+      raycaster.setFromCamera(ndc, camera);
+      const hits = raycaster.intersectObjects(tileMeshes, false);
+      if (hits.length > 0) {
+        const hit = hits[0];
+        const t = hit.object.userData.tile;
+        const u = (hit.point.x - t.minX) / Math.max(0.05, t.maxX - t.minX);
+        const v = (hit.point.z - t.minZ) / Math.max(0.05, t.maxZ - t.minZ);
+        return { tile: t, u: u, v: v, point: hit.point };
+      }
+
+      // Forgiving mortar-gap fallback: nearest stone within plaza bed!
+      const bedHits = raycaster.intersectObject(plazaHitPlane, false);
+      if (bedHits.length > 0) {
+        const pt = bedHits[0].point;
+        let best = null;
+        let bestD2 = 0.72 * 0.72;
+        for (let i = 0; i < tiles.length; i++) {
+          const dx = pt.x - tiles[i].cx;
+          const dz = pt.z - tiles[i].cz;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < bestD2) {
+            bestD2 = d2;
+            best = tiles[i];
+          }
+        }
+        if (best) {
+          const u = (pt.x - best.minX) / Math.max(0.05, best.maxX - best.minX);
+          const v = (pt.z - best.minZ) / Math.max(0.05, best.maxZ - best.minZ);
+          return { tile: best, u: u, v: v, point: pt };
+        }
+      }
+      return null;
+    }
+
+    canvas.addEventListener('pointerdown', function (ev) {
+      SoundFX.ensureContext();
+      updateNDC(ev.clientX, ev.clientY);
+      pointerState.down = true;
+      pointerState.pointerId = ev.pointerId;
+      pointerState.lastX = ev.clientX;
+      pointerState.lastY = ev.clientY;
+      pointerState.visitedInStroke = {};
+      try {
+        canvas.setPointerCapture(ev.pointerId);
+      } catch (e) {}
+
+      raycaster.setFromCamera(ndc, camera);
+
+      // 1) Check 3D Front Controls (Glaze Bowls & Wash Sponge Tub)
+      const ctrlHits = raycaster.intersectObjects(clickableControlMeshes, false);
+      if (ctrlHits.length > 0) {
+        const obj = ctrlHits[0].object;
+        if (obj.userData.controlType === 'GLAZE_BOWL' && obj.userData.slotObj.active) {
+          selectBrushColor(obj.userData.slotObj.colorId);
+          pointerState.mode = 'NONE';
+          return;
+        }
+        if (obj.userData.controlType === 'WASH_SPONGE') {
+          triggerSpongeWash();
+          pointerState.mode = 'NONE';
+          return;
+        }
+      }
+
+      // 2) Check Tapping a Collected 3D Tileu Creature!
+      const creatureMeshes = [];
+      tileuManager.creatures.forEach(function (c) {
+        creatureMeshes.push(c.mesh.animRig);
+      });
+      if (creatureMeshes.length > 0) {
+        const cHits = raycaster.intersectObjects(creatureMeshes, true);
+        if (cHits.length > 0 && cHits[0].object.userData.creatureRef) {
+          tileuManager.tapCreature(cHits[0].object.userData.creatureRef);
+          pointerState.mode = 'ORBIT';
+          return;
+        }
+      }
+
+      // 3) If Camera Orbit Mode is toggled ON, drag anywhere orbits & tilts the 3D PerspectiveCamera
+      if (gameState.cameraControlMode) {
+        pointerState.mode = 'ORBIT';
+        return;
+      }
+
+      // 4) Otherwise check Plaza Flagstones; if outside plaza, drag orbits the 3D camera!
+      const picked = pickTileForgiving();
+      if (picked) {
+        pointerState.mode = 'PAINT';
+        pointerState.visitedInStroke[picked.tile.id] = true;
+        camState.parallaxX = picked.point.x * 0.08;
+        camState.parallaxZ = picked.point.z * 0.06;
+        interactWithTile(picked.tile, picked.u, picked.v, true, false);
+      } else {
+        pointerState.mode = 'ORBIT';
+      }
+    });
+
+    canvas.addEventListener('pointermove', function (ev) {
+      if (!pointerState.down || ev.pointerId !== pointerState.pointerId) return;
+      const dx = ev.clientX - pointerState.lastX;
+      const dy = ev.clientY - pointerState.lastY;
+      pointerState.lastX = ev.clientX;
+      pointerState.lastY = ev.clientY;
+
+      if (pointerState.mode === 'ORBIT') {
+        camState.targetAzimuth -= dx * 0.0075;
+        camState.targetElevation = Math.max(0.42, Math.min(1.28, camState.targetElevation + dy * 0.0055));
+        return;
+      }
+
+      if (pointerState.mode === 'PAINT') {
+        updateNDC(ev.clientX, ev.clientY);
+        const picked = pickTileForgiving();
+        if (picked) {
+          camState.parallaxX = picked.point.x * 0.09;
+          camState.parallaxZ = picked.point.z * 0.07;
+          if (!pointerState.visitedInStroke[picked.tile.id]) {
+            pointerState.visitedInStroke[picked.tile.id] = true;
+            interactWithTile(picked.tile, picked.u, picked.v, false, false);
+          }
+        }
+      }
+    });
+
+    function handlePointerEnd(ev) {
+      if (!pointerState.down || ev.pointerId !== pointerState.pointerId) return;
+      if (pointerState.mode === 'PAINT') {
+        evaluateBoardStateAfterInput(true);
+      }
+      pointerState.down = false;
+      pointerState.mode = 'NONE';
+      camState.parallaxX *= 0.4;
+      camState.parallaxZ *= 0.4;
+    }
+
+    canvas.addEventListener('pointerup', handlePointerEnd);
+    canvas.addEventListener('pointercancel', handlePointerEnd);
+
+    // =========================================================================
+    // Wordless Corner Icon Buttons (Camera Mode, Camera Angle Cycle, Mute, Sponge)
+    // =========================================================================
+    const btnCamMode = document.getElementById('btn-camera-mode');
+    const btnCamAngle = document.getElementById('btn-camera-angle');
+    const btnAudioMute = document.getElementById('btn-audio-mute');
+    const iconSoundOn = document.getElementById('icon-sound-on');
+    const iconSoundOff = document.getElementById('icon-sound-off');
+
+    if (btnCamMode) {
+      btnCamMode.addEventListener('click', function () {
+        SoundFX.ensureContext();
+        gameState.cameraControlMode = !gameState.cameraControlMode;
+        btnCamMode.classList.toggle('mode-active', gameState.cameraControlMode);
+      });
+    }
+
+    if (btnCamAngle) {
+      btnCamAngle.addEventListener('click', function () {
+        SoundFX.ensureContext();
+        camState.presetIndex = (camState.presetIndex + 1) % CAM_PRESETS.length;
+        const pr = CAM_PRESETS[camState.presetIndex];
+        camState.targetAzimuth = pr.azimuth;
+        camState.targetElevation = pr.elevation;
+        camState.targetDistance = pr.distance;
+        SoundFX.playSwatchSwitch(camState.presetIndex);
+      });
+    }
+
+    if (btnAudioMute) {
+      btnAudioMute.addEventListener('click', function () {
+        SoundFX.ensureContext();
+        const nowMuted = SoundFX.setMuted(!SoundFX.isMuted());
+        if (iconSoundOn && iconSoundOff) {
+          iconSoundOn.style.display = nowMuted ? 'none' : 'block';
+          iconSoundOff.style.display = nowMuted ? 'block' : 'none';
+        }
+      });
+    }
+
+    if (btnSpongeHud) {
+      btnSpongeHud.addEventListener('click', function () {
+        SoundFX.ensureContext();
+        triggerSpongeWash();
+      });
+    }
+
+    window.addEventListener('resize', function () {
+      const w = container.clientWidth;
+      const h = Math.max(1, container.clientHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+
+    // =========================================================================
+    // Main Animation Loop (Live Gray-Scott Stepping, 3D Camera Parallax, Water, Creatures)
+    // =========================================================================
+    loadPuzzle(0);
+    let lastTime = performance.now();
+    let elapsedTotal = 0;
+
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) * 0.001));
+      lastTime = now;
+      elapsedTotal += dt;
+
+      // 1) Step live runtime Gray-Scott reaction-diffusion on recently touched tiles!
+      let activeSimBudgets = 0;
+      for (let i = 0; i < tiles.length; i++) {
+        const t = tiles[i];
+
+        // Smooth physical stone bounce & relief height transition
+        if (Math.abs(t.mesh.position.y - t.targetY) > 0.0005 || Math.abs(t.bounceVel) > 0.0005) {
+          t.mesh.position.y += t.bounceVel * dt * 12.0;
+          t.bounceVel -= (t.mesh.position.y - t.targetY) * dt * 36.0;
+          t.bounceVel *= 0.80;
+          if (Math.abs(t.bounceVel) < 0.001 && Math.abs(t.mesh.position.y - t.targetY) < 0.001) {
+            t.mesh.position.y = t.targetY;
+            t.bounceVel = 0;
+          }
+        }
+
+        if (t.rdActive && activeSimBudgets < 8) {
+          activeSimBudgets++;
+          GrayScottEngine.stepGrayScott(t.rdGrid, GrayScottEngine.LIVE_STEP_PER_FRAME);
+          t.rdProgress = Math.min(1.0, t.rdProgress + dt * 1.48);
+          t.rdFrameCounter++;
+
+          if (t.rdProgress >= 1.0 && t.rdGrid.iterations >= GrayScottEngine.LIVE_TOTAL_ITERATIONS) {
+            t.rdProgress = 1.0;
+            t.rdActive = false;
+          }
+
+          if (!t.rdActive || t.rdFrameCounter % 2 === 0) {
+            const pal = OKLCH.GLAZE_PALETTES[t.colorId % OKLCH.GLAZE_PALETTES.length];
+            GrayScottEngine.renderFieldToTileCanvas(
+              t.rdCtx,
+              t.rdGrid,
+              pal,
+              t.rdProgress,
+              t.touchU,
+              t.touchV,
+              gsGrainCanvas,
+              t.status === 'MOSAIC_LOCKED' ? 'locked' : 'active'
+            );
+            t.rdTexture.needsUpdate = true;
+          }
+        }
+      }
+
+      // 2) Subtle quartz sun-dew motes breathing over canonical target stones if not yet painted
+      gameState.idleHintTimer += dt;
+      const puz = gameState.currentPuzzle;
+      const dewStrength = Math.min(1.0, 0.35 + Math.max(0, gameState.idleHintTimer - 4.0) * 0.12);
+      for (let m = 0; m < dewMotes.length; m++) {
+        if (puz && m < puz.cells.length && gameState.boardState !== 'OVERLOAD_BLOCKED') {
+          const cell = puz.cells[m];
+          const rc = Math.min(GRID_COLS - 1, puz.anchorCol + cell[0]);
+          const rr = Math.min(GRID_ROWS - 1, puz.anchorRow + cell[1]);
+          const refT = tileGrid[rr][rc];
+          if (refT.status === 'UNPAINTED') {
+            dewMotes[m].visible = true;
+            const pulse = 0.55 + 0.45 * Math.sin(elapsedTotal * 3.4 + m * 0.8);
+            dewMotes[m].position.set(refT.cx, 0.22 + pulse * 0.08, refT.cz);
+            dewMotes[m].scale.setScalar(dewStrength * (0.65 + 0.4 * pulse));
+          } else {
+            dewMotes[m].visible = false;
+          }
+        } else {
+          dewMotes[m].visible = false;
+        }
+      }
+
+      // 3) Animate 3D Easel Preview Stones (partial resonance float, mismatch wobble, celebrate spin)
+      if (gameState.easelWobbleTimer > 0) {
+        gameState.easelWobbleTimer = Math.max(0, gameState.easelWobbleTimer - dt);
+        easelTilt.rotation.z = Math.sin(gameState.easelWobbleTimer * 28.0) * 0.09;
+      } else if (gameState.easelCelebrateTimer > 0) {
+        gameState.easelCelebrateTimer = Math.max(0, gameState.easelCelebrateTimer - dt);
+        easelTilt.rotation.z = Math.sin(gameState.easelCelebrateTimer * 16.0) * 0.05;
+      } else {
+        easelTilt.rotation.z = 0;
+      }
+
+      gameState.easelPreviewStones.forEach(function (es, idx) {
+        const targetZ = es.resonating ? 0.055 + Math.sin(elapsedTotal * 6.0 + idx) * 0.015 : 0.0;
+        es.mesh.position.z += (targetZ - es.mesh.position.z) * Math.min(1, dt * 10);
+      });
+
+      // 4) Animate Overloaded Mud Bubbles & Bouncing Wash Sponge when in STATE_GLAZE_OVERLOAD_STALL
+      mudBubbleGroup.children.forEach(function (bg) {
+        const ph = bg.userData.phase || 0;
+        const s = 0.88 + Math.sin(elapsedTotal * 5.8 + ph) * 0.18;
+        bg.scale.set(s, 1.0 / Math.sqrt(s), s);
+      });
+
+      if (gameState.washSpongeState === 'READY_ACTIVE') {
+        spongeMesh.position.y = 0.54 + Math.abs(Math.sin(elapsedTotal * 7.2)) * 0.22;
+        spongeMesh.rotation.z = Math.sin(elapsedTotal * 7.2) * 0.14;
+      } else {
+        spongeMesh.position.y += (0.49 + Math.sin(elapsedTotal * 2.2) * 0.02 - spongeMesh.position.y) * Math.min(1, dt * 8);
+        spongeMesh.rotation.z *= 0.9;
+      }
+
+      // 5) Animate Courtyard Fountain Caustic Water & Sparkling Droplets
+      texWater.map.offset.x = (elapsedTotal * 0.04) % 1;
+      texWater.map.offset.y = (elapsedTotal * 0.03) % 1;
+      for (let d = 0; d < DROP_COUNT; d++) {
+        const phase = ((elapsedTotal * 1.15 + d / DROP_COUNT) % 1.0);
+        const angle = (d / DROP_COUNT) * Math.PI * 2 * 3.0;
+        const rad = phase * 0.82;
+        const dy = 2.34 + (4.0 * phase * (1.0 - phase)) * (0.55 * fountainJetLevel) - phase * 1.15;
+        dummy.position.set(Math.cos(angle) * rad, dy, Math.sin(angle) * rad);
+        const ds = Math.sin(phase * Math.PI) * 1.1;
+        dummy.scale.setScalar(Math.max(0.15, ds));
+        dummy.updateMatrix();
+        dropInst.setMatrixAt(d, dummy.matrix);
+      }
+      dropInst.instanceMatrix.needsUpdate = true;
+
+      // 6) Update Tileu & ChibiTileu Creatures
+      tileuManager.update(dt, elapsedTotal);
+
+      // 7) Smooth True-3D PerspectiveCamera Orbit, Elevation, Dolly & Dynamic Brush Parallax
+      camState.azimuth += (camState.targetAzimuth - camState.azimuth) * Math.min(1, dt * 7.5);
+      camState.elevation += (camState.targetElevation - camState.elevation) * Math.min(1, dt * 7.5);
+      camState.distance += (camState.targetDistance - camState.distance) * Math.min(1, dt * 7.5);
+
+      const horizDist = Math.cos(camState.elevation) * camState.distance;
+      const camY = Math.sin(camState.elevation) * camState.distance;
+      const camX = Math.sin(camState.azimuth) * horizDist + camState.parallaxX * 0.85;
+      const camZ = Math.cos(camState.azimuth) * horizDist + camState.lookAtZ + camState.parallaxZ * 0.65;
+
+      camera.position.set(camX, Math.max(2.2, camY), camZ);
+      camera.lookAt(
+        camState.lookAtX + camState.parallaxX * 0.45,
+        camState.lookAtY,
+        camState.lookAtZ + camState.parallaxZ * 0.45
+      );
+
+      renderer.render(scene, camera);
+    }
+
+    requestAnimationFrame(animate);
+
+    // =========================================================================
+    // Deterministic Anti-Mock Interactive Verification Harness
+    // Tests 3 concrete distinct inputs across valid UI range -> 3 distinct terminal states
+    // =========================================================================
+    function resetAllForVerification() {
+      for (let i = 0; i < tiles.length; i++) {
+        setTileDry(tiles[i]);
+      }
+      tileuManager.clearAll();
+      gameState.strokeCounter = 0;
+      gameState.freePlayCycle = 0;
+      gameState.lastTerminalStateId = 'STATE_INITIAL_READY';
+      loadPuzzle(0);
+    }
+
+    global.__verifyInteractiveStates = function () {
+      gameState.suppressSound = true;
+      const results = [];
+
+      // Case 1: Concrete Input 1 -> Exact 4 target tiles of Puzzle 1 [(0,0),(1,0),(0,1),(1,1)]
+      resetAllForVerification();
+      const inputCase1 = [[0, 0], [1, 0], [0, 1], [1, 1]];
+      inputCase1.forEach(function (coord) {
+        interactWithTile(tileGrid[coord[1]][coord[0]], 0.5, 0.5, true, true);
+      });
+      const counts1 = tileuManager.getCounts();
+      const locked1 = tiles.filter(function (t) { return t.status === 'MOSAIC_LOCKED'; }).length;
+      const accent1 = tiles.filter(function (t) { return t.status === 'MOSAIC_ACCENT'; }).length;
+      results.push({
+        caseId: 1,
+        concreteInput: { tappedCells: inputCase1, colorId: 0 },
+        conditionExpr: 'matchedCluster !== null && extraPaintedTiles.length === 0',
+        terminalStateId: gameState.lastTerminalStateId,
+        structuralChanges: {
+          mainTileuCount: counts1.main,
+          chibiFollowerCount: counts1.chibi,
+          lockedMosaicTiles: locked1,
+          accentMosaicTiles: accent1,
+          nextPuzzleIndex: gameState.puzzleIndex,
+          canPaintNewTiles: gameState.canPaintNewTiles
+        }
+      });
+
+      // Case 2: Concrete Input 2 (Middle range with extra cluster) -> 2 extra tiles [(3,1),(3,2)] + 4 target tiles
+      resetAllForVerification();
+      const inputCase2 = [[3, 1], [3, 2], [0, 0], [1, 0], [0, 1], [1, 1]];
+      inputCase2.forEach(function (coord) {
+        interactWithTile(tileGrid[coord[1]][coord[0]], 0.35, 0.65, true, true);
+      });
+      const counts2 = tileuManager.getCounts();
+      const locked2 = tiles.filter(function (t) { return t.status === 'MOSAIC_LOCKED'; }).length;
+      const accent2 = tiles.filter(function (t) { return t.status === 'MOSAIC_ACCENT'; }).length;
+      results.push({
+        caseId: 2,
+        concreteInput: { tappedCells: inputCase2, colorId: 0 },
+        conditionExpr: 'matchedCluster !== null && extraPaintedTiles.length >= 1 && extraPaintedTiles.length <= 6',
+        terminalStateId: gameState.lastTerminalStateId,
+        structuralChanges: {
+          mainTileuCount: counts2.main,
+          chibiFollowerCount: counts2.chibi,
+          lockedMosaicTiles: locked2,
+          accentMosaicTiles: accent2,
+          nextPuzzleIndex: gameState.puzzleIndex,
+          canPaintNewTiles: gameState.canPaintNewTiles
+        }
+      });
+
+      // Case 3: Concrete Input 3 (Upper range overload without matching) -> 11 non-matching scattered tiles (> 4 + 6)
+      resetAllForVerification();
+      const inputCase3 = [
+        [0, 0], [2, 0], [4, 0], [6, 0], [8, 0], [10, 0],
+        [1, 2], [3, 2], [5, 2], [7, 2], [9, 2]
+      ];
+      inputCase3.forEach(function (coord) {
+        interactWithTile(tileGrid[coord[1]][coord[0]], 0.5, 0.5, true, true);
+      });
+      const counts3 = tileuManager.getCounts();
+      const mudCount3 = tiles.filter(function (t) { return t.status === 'OVERLOADED_MUD'; }).length;
+      results.push({
+        caseId: 3,
+        concreteInput: { tappedCells: inputCase3, colorId: 0 },
+        conditionExpr: 'matchedCluster === null && activePaintedTiles.length > targetTileCount + 6',
+        terminalStateId: gameState.lastTerminalStateId,
+        structuralChanges: {
+          mainTileuCount: counts3.main,
+          chibiFollowerCount: counts3.chibi,
+          muddyTilesWith3DBubbles: mudCount3,
+          mudBubbleMeshesCount: mudBubbleGroup.children.length,
+          washSpongeState: gameState.washSpongeState,
+          canPaintNewTiles: gameState.canPaintNewTiles
+        }
+      });
+
+      // Restore clean initial playable state!
+      resetAllForVerification();
+      gameState.suppressSound = false;
+
+      const passed =
+        results[0].terminalStateId === 'STATE_EXACT_BIRTH' &&
+        results[0].structuralChanges.mainTileuCount === 1 &&
+        results[0].structuralChanges.chibiFollowerCount === 0 &&
+        results[1].terminalStateId === 'STATE_CLUSTER_SYMBIOSIS_BIRTH' &&
+        results[1].structuralChanges.mainTileuCount === 1 &&
+        results[1].structuralChanges.chibiFollowerCount === 1 &&
+        results[1].structuralChanges.accentMosaicTiles === 2 &&
+        results[2].terminalStateId === 'STATE_GLAZE_OVERLOAD_STALL' &&
+        results[2].structuralChanges.muddyTilesWith3DBubbles === 11 &&
+        results[2].structuralChanges.canPaintNewTiles === false;
+
+      return { passed: passed, results: results };
+    };
+  }
+
+  window.addEventListener('load', initGame);
+})(window);
+
+</script>
+
+<!--
+================================================================================
+【1. 反応拡散法（Gray–Scott）シミュレーション仕様・パラメータ明記】
+================================================================================
+- 支配方程式（2濃度 U, V の反応拡散方程式）：
+    dU/dt = Du * ∇²U - U * V² + F * (1 - U)
+    dV/dt = Dv * ∇²V + U * V² - (F + k) * V
+  ※ 9点等方性ラプラシアンカーネル（中心: -1.0, 上下左右: +0.20, 斜め4方向: +0.05）を使用
+- 拡散率（Diffusion Rates）：
+    Du = 1.00, Dv = 0.50 （標準5点差分換算で Du = 0.20, Dv = 0.10 相当）, 時間刻み dt = 1.0
+- 供給率 F（Feed Rate）および 除去率 k（Kill Rate）：
+    ・起動時ベース石材プリセット（8種）：
+        F ∈ [0.03300, 0.04175]（刻み 0.00125）
+        k ∈ [0.06140, 0.06400]
+    ・広場タイル個別パラメータ（全117枚：id = 0..116 ごとに固有変化）：
+        F_id = 0.03300 + ((id * 7) % 9) * 0.00105  （範囲: 0.03300 〜 0.04140）
+        k_id = 0.06130 + ((id * 5) % 6) * 0.00055  （範囲: 0.06130 〜 0.06405）
+    ・タイルごとの模様変化：各タイル固有の (F_id, k_id) に加え、ユーザーが触れたローカルUV座標
+      (touchU, touchV) を中心核とし、タイル固有シードによる 9〜14 個の微小核から反応拡散が進行して
+      放射状に色づきながら斑点・ロゼット釉薬模様が広がる。
+- 反復回数（Iterations）：
+    ・起動時プリセット計算：480 回反復
+    ・タイル接触時のリアルタイム拡散：接触直後に初期核形成 42 回反復 ＋ 毎フレーム 14 回反復 × 40 フレーム以上 ＝ 計 602 回以上反復
+- 解像度（Resolution）：
+    ・濃度シミュレーション格子解像度：80 × 80（Float32Array 2チャンネル U, V）
+    ・タイル貼り付けテクスチャ解像度：512 × 512（CanvasTexture: map / bumpMap / roughnessMap）
+
+================================================================================
+【2. ゲーム段階（全3段階＋自由遊び）と連鎖・蓄積の仕組み】
+================================================================================
+- 段階構成（核の指示文の数値をそのまま実装）：
+    ・第1段階（小さな形・単色・3問）：4枚 → 5枚 → 6枚
+    ・第2段階（大きな形・単色・3問）：7枚 → 8枚 → 10枚
+    ・第3段階（2色が混ざる形・2色混合・3問）：8枚（4+4） → 10枚（4+6） → 12枚（4+8）
+    ・全段階クリア後：5色すべてを使って遊べるエンドレス自由モザイク段階へ移行
+- 2種類の蓄積（Accumulations）：
+    1. 広場のモザイク画の蓄積：完成した目標タイル群（MOSAIC_LOCKED）および同時に固まった余剰タイル群（MOSAIC_ACCENT）が
+       立体的に浮き上がった艶やかな釉薬モザイクとして117枚の石畳広場に永続定着し、灰色の広場が色彩豊かなモザイク広場へ変化する。
+    2. 集まった「タイルゥ」「ちびタイルゥ」の蓄積：誕生した大小・色とりどりのタイルゥたちが消えずに広場外周の遊歩道や噴水周りに歩いて集まり続ける。
+- 2系統以上の多段階連鎖（State Propagation Rules）：
+    ・連鎖系統1（タイル反応拡散 → イーゼル共鳴＆形状判定 → タイルゥ誕生 → 広場仲間ジャンプ波及＆噴水水柱成長）：
+        要素A（PlazaTile の接触着色・Gray-Scott拡散）
+        → 要素B（EaselTablet3D 上の対応ミニ3D石材が浮き上がって共鳴し、全セル一致で PatternClusterMatcher が発火）
+        → 要素C（タイル群がモザイク固定され、起点タイルに応じた頭飾り・色味と余剰タイル数に応じたサイズ・ちびタイルゥ随伴を持つ TileuCreature が誕生）
+        → 要素D（広場外周に到着 ARRIVED_AT_PLAZA_RING すると半径 4.2m 以内の既存タイルゥへ NEIGHBOR_GREET_HOP 連鎖ジャンプが波及し、CourtyardFountain の水柱高さ fountainJetLevel が上昇）。
+    ・連鎖系統2（余剰塗布負荷 → 3D絵具鉢の液面低下 → 過負荷泥あふれ破綻 → 水桶スポンジ起動）：
+        要素A（未成立のまま塗られた ACTIVE_PAINTED タイル数の増加）
+        → 要素B（3D木台上の CeramicGlazeBowl 内の釉薬液面メッシュ高さが連動低下）
+        → 要素C（targetTileCount + 6 枚を超過すると OVERLOAD_BLOCKED が発火し、塗られたタイルが OVERLOADED_MUD 化して3D泥泡メッシュが出現・新規塗布ロック・水桶上の WashSponge3D が READY_ACTIVE で跳ね始める）。
+
+================================================================================
+【3. 全マテリアルと使用マップ（map / bumpMap / roughnessMap）対応表】
+================================================================================
+1. mat_ground_cobble_soil (周囲地面・苔石土)
+   - map: GroundCobbleSoil.map (1024x1024) | bumpMap: GroundCobbleSoil.bumpMap (1024x1024) | roughnessMap: GroundCobbleSoil.roughnessMap (1024x1024)
+   - roughness: 0.90, metalness: 0.00 | OKLCH: base oklch(0.28..0.56 0.032 68), moss oklch(0.38 0.078 138)
+2. mat_plaza_flagstone_preset_0..7 / mat_plaza_flagstone_painted_0..116 (広場メイン石畳タイル全117枚・未塗装時およびGray-Scott反応拡散着色時)
+   - map: GrayScottPreset.map / tile.rdTexture (512x512) | bumpMap: GrayScottPreset.bumpMap (512x512) | roughnessMap: GrayScottPreset.roughnessMap (512x512)
+   - roughness: 0.84(乾石) -> 0.24(釉薬) -> 0.17(完成モザイク) -> 0.76(過負荷泥), metalness: 0.02..0.10 | OKLCH: 乾石 oklch(0.55 0.024 78), 5色釉薬 oklch(0.49..0.66 0.155..0.195 31..336)
+3. mat_oak_wood (3Dお手本イーゼル木枠・絵具鉢スタンド・水桶・ベンチ座面・パラソル支柱・樹木幹)
+   - map: OakWood.map (512x512) | bumpMap: OakWood.bumpMap (512x512) | roughnessMap: OakWood.roughnessMap (512x512)
+   - roughness: 0.68, metalness: 0.02 | OKLCH: oklch(0.44 0.082 58)
+4. mat_slate_board (お手本イーゼル黒石板・広場目地床面)
+   - map: DarkSlateOak.map (512x512) | bumpMap: DarkSlateOak.bumpMap (512x512) | roughnessMap: DarkSlateOak.roughnessMap (512x512)
+   - roughness: 0.74, metalness: 0.04 | OKLCH: oklch(0.25 0.030 243)
+5. mat_ashlar_masonry (広場縁石・多段噴水石鉢・外周装飾石畳InstancedMesh・ベンチ石脚)
+   - map: AshlarMasonry.map (512x512) | bumpMap: AshlarMasonry.bumpMap (512x512) | roughnessMap: AshlarMasonry.roughnessMap (512x512)
+   - roughness: 0.82, metalness: 0.02 | OKLCH: oklch(0.54 0.045 68)
+6. mat_botanical_foliage (樹木葉冠InstancedMesh・植え込み低木InstancedMesh)
+   - map: BotanicalFoliage.map (512x512) | bumpMap: BotanicalFoliage.bumpMap (512x512) | roughnessMap: BotanicalFoliage.roughnessMap (512x512)
+   - roughness: 0.78, metalness: 0.00 | OKLCH: oklch(0.36..0.56 0.115 142)
+7. mat_woven_linen_fabric (カフェパラソル布屋根・広場ガーランド旗InstancedMesh)
+   - map: WovenLinenFabric.map (512x512) | bumpMap: WovenLinenFabric.bumpMap (512x512) | roughnessMap: WovenLinenFabric.roughnessMap (512x512)
+   - roughness: 0.91, metalness: 0.00 | OKLCH: stripeA oklch(0.56 0.165 30), stripeB oklch(0.76 0.048 85)
+8. mat_porous_sponge (3D水桶上の洗浄スポンジ)
+   - map: SpongeWeave.map (512x512) | bumpMap: SpongeWeave.bumpMap (512x512) | roughnessMap: SpongeWeave.roughnessMap (512x512)
+   - roughness: 0.88, metalness: 0.00 | OKLCH: oklch(0.73 0.145 86)
+9. mat_brushed_brass (噴水真鍮ノズル・水桶タガ・進捗宝石ベゼル・選択鉢リング・街灯柱・タイルゥ王冠/芽飾り・太陽露粒)
+   - map: BrushedAgedBrass.map (512x512) | bumpMap: BrushedAgedBrass.bumpMap (512x512) | roughnessMap: BrushedAgedBrass.roughnessMap (512x512)
+   - roughness: 0.24, metalness: 0.86 | OKLCH: oklch(0.66 0.125 79)
+10. mat_fountain_water (噴水上下水面・噴水水滴InstancedMesh・水桶水面)
+   - map: CausticRippleWater.map (512x512) | bumpMap: CausticRippleWater.bumpMap (512x512) | roughnessMap: CausticRippleWater.roughnessMap (512x512)
+   - roughness: 0.08, metalness: 0.16 | OKLCH: oklch(0.53 0.125 222)
+11. mat_majolica_ceramic_<0..4>_<STD|ACCENT|NORTH_CREST|WEST_SWIRL|EAST_BLOSSOM|CENTER_CROWN> (タイルゥ＆ちびタイルゥ本体/足/耳/花冠・絵具鉢釉薬液面・イーゼルお手本ミニ石材・進捗クリア宝石・花壇の花InstancedMesh)
+   - map: MajolicaCeramic.map (512x512) | bumpMap: MajolicaCeramic.bumpMap (512x512) | roughnessMap: MajolicaCeramic.roughnessMap (512x512)
+   - roughness: 0.22, metalness: 0.08 | OKLCH: 5色マヨリカ陶器釉薬 oklch(0.49..0.66 0.155..0.195 31..336)
+12. mat_porcelain_white (タイルゥ白目＆ハイライト・絵具鉢白磁器・街灯グローブ・未クリア宝石座)
+   - map: MajolicaPorcelain.map (512x512) | bumpMap: MajolicaPorcelain.bumpMap (512x512) | roughnessMap: MajolicaPorcelain.roughnessMap (512x512)
+   - roughness: 0.16, metalness: 0.05 | OKLCH: oklch(0.87 0.018 84)
+13. mat_obsidian_glaze (タイルゥ黒目瞳)
+   - map: MajolicaObsidian.map (512x512) | bumpMap: MajolicaObsidian.bumpMap (512x512) | roughnessMap: MajolicaObsidian.roughnessMap (512x512)
+   - roughness: 0.12, metalness: 0.10 | OKLCH: oklch(0.20 0.022 258)
+14. mat_blush_coral (タイルゥ頬紅パーツ)
+   - map: MajolicaBlush.map (512x512) | bumpMap: MajolicaBlush.bumpMap (512x512) | roughnessMap: MajolicaBlush.roughnessMap (512x512)
+   - roughness: 0.28, metalness: 0.04 | OKLCH: oklch(0.64 0.165 22)
+15. mat_overload_mud_bubble (過負荷破綻時の3D泥絵具泡メッシュ)
+   - map: MajolicaMudBubble.map (512x512) | bumpMap: MajolicaMudBubble.bumpMap (512x512) | roughnessMap: MajolicaMudBubble.roughnessMap (512x512)
+   - roughness: 0.34, metalness: 0.05 | OKLCH: oklch(0.30 0.046 56)
+16. mat_sky_dome (3Dグラデーション天球ドーム)
+   - map: SkyDome.map (512x512) | bumpMap: SkyDome.bumpMap (512x512) | roughnessMap: SkyDome.roughnessMap (512x512)
+   - roughness: 1.00, metalness: 0.00 | OKLCH: zenith oklch(0.48 0.120 250) -> horizon oklch(0.77 0.048 84)
+17. mat_contact_shadow_ao (全接地オブジェクトおよび全タイルゥ足元の放射グラデーション接触影AOデカール)
+   - map: ContactShadowAO.map (512x512) | bumpMap: ContactShadowAO.bumpMap (512x512) | roughnessMap: ContactShadowAO.roughnessMap (512x512)
+   - roughness: 1.00, metalness: 0.00 | Radial alpha AO gradient
+18. mat_pmrem_room_env (PMREMGenerator 環境マップ生成用 RoomEnvironment 内壁マテリアル)
+   - map: AshlarMasonry.map (512x512) | bumpMap: AshlarMasonry.bumpMap (512x512) | roughnessMap: AshlarMasonry.roughnessMap (512x512)
+   - roughness: 0.85, metalness: 0.00 | OKLCH: oklch(0.85 0.015 80)
+
+================================================================================
+【4. インタラクティブ状態遷移検証（3件の具体的入力値・発火条件式・到達状態ID・構造変化）】
+  ※ window.__verifyInteractiveStates() により実機ランタイムでも決定論的に検証可能
+================================================================================
+1. 検証ケース1（最小過不足なし目標一致入力）：
+   - 具体的入力値：第1問にて colorId=0 で座標 [(0,0), (1,0), (0,1), (1,1)] の4タイルを順にタップ
+   - 発火条件式：`matchedCluster !== null && extraPaintedTiles.length === 0`
+   - 到達状態ID：`STATE_EXACT_BIRTH`（目標成立・純粋誕生状態）
+   - 発生する構造変化：
+     ・単体の王冠/芽飾り付き「タイルゥ」1体のみが生成（ちびタイルゥ随伴 0体）
+     ・対象4タイルが黄金縁の立体レリーフ `MOSAIC_LOCKED` へ昇格（`MOSAIC_ACCENT` は 0枚）
+     ・イーゼルのお手本が次問（puzzleIndex = 1）へ進行し、誕生したタイルゥへのタップ応援操作が解放される。
+
+2. 検証ケース2（範囲中央・余剰小塊を伴う目標一致入力）：
+   - 具体的入力値：第1問にて colorId=0 で余剰座標 [(3,1), (3,2)] の2タイル＋目標 [(0,0), (1,0), (0,1), (1,1)] の計6タイルをタップ
+   - 発火条件式：`matchedCluster !== null && extraPaintedTiles.length >= 1 && extraPaintedTiles.length <= 6`
+   - 到達状態ID：`STATE_CLUSTER_SYMBIOSIS_BIRTH`（目標成立・余剰合体＆ちびタイルゥ随伴誕生状態）
+   - 発生する構造変化：
+     ・大型化した親「タイルゥ」1体（scale 増大＋腹帯メッシュ追加）に加え、離れた余剰2タイル塊から独立した「ちびタイルゥ」メッシュ1体が追加生成され親子隊列を構成
+     ・広場に主モザイク `MOSAIC_LOCKED` 4枚＋副モザイク `MOSAIC_ACCENT` 2枚が残存
+     ・親タイルゥタップ時にちびタイルゥへ順番にジャンプが伝播する隊列応援操作が解放される。
+
+3. 検証ケース3（上限超過・不成立の過負荷入力 — 自動補正なしの目標不成立状態）：
+   - 具体的入力値：第1問（目標4枚・許容上限10枚）にて目標形を作らない散在11タイル [(0,0),(2,0),(4,0),(6,0),(8,0),(10,0),(1,2),(3,2),(5,2),(7,2),(9,2)] をタップ
+   - 発火条件式：`matchedCluster === null && activePaintedTiles.length > targetTileCount + 6`
+   - 到達状態ID：`STATE_GLAZE_OVERLOAD_STALL`（目標不成立・過負荷による泥絵具あふれ破綻状態／自動リセットなし）
+   - 発生する構造変化：
+     ・タイルゥは 0体（不成立・次問へ進まない）
+     ・塗られた11タイルすべてが `OVERLOADED_MUD` 状態に変化してタイル上に計11組の3D泥泡メッシュ（mudBubbleMeshes）が出現
+     ・`canPaintNewTiles = false` となり未塗装タイルへの新規塗布操作がロックされ、3D水桶スポンジが `READY_ACTIVE` で跳ねて「スポンジ洗浄操作」または「泥タイルの直接こすり落とし操作」のみが実行可能な回復操作となる。
+================================================================================
+-->
+</body>
+</html>
