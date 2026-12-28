@@ -1,0 +1,85 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #4e7388;
+  touch-action: none;
+}
+
+#game-container {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+#game-canvas:active {
+  cursor: grabbing;
+}
+
+#mute-btn {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: 20;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 248, 232, 0.72);
+  background: rgba(42, 62, 54, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(18, 30, 26, 0.34);
+  transition: transform 0.16s ease, background 0.2s ease;
+  touch-action: manipulation;
+}
+
+#mute-btn:hover {
+  background: rgba(54, 80, 68, 0.72);
+}
+
+#mute-btn:active {
+  transform: scale(0.91);
+}
+
+#mute-btn svg {
+  width: 28px;
+  height: 28px;
+  fill: none;
+  stroke: #fff7e6;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#mute-btn.is-muted .wave-path {
+  display: none;
+}
+
+#mute-btn:not(.is-muted) .mute-slash {
+  display: none;
+}
