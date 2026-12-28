@@ -1,0 +1,146 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #241914;
+  touch-action: none;
+}
+
+#game-root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#webgl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+#webgl-canvas:active {
+  cursor: grabbing;
+}
+
+#hud-icons {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  display: flex;
+  gap: 14px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.icon-btn {
+  pointer-events: auto;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 248, 238, 0.72);
+  background: rgba(54, 36, 26, 0.56);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(18, 10, 6, 0.34), inset 0 1px 2px rgba(255, 255, 255, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+  touch-action: manipulation;
+}
+
+.icon-btn:hover {
+  background: rgba(74, 49, 35, 0.72);
+  transform: scale(1.06);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.icon-btn svg {
+  width: 30px;
+  height: 30px;
+  stroke: #fff7ec;
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-btn.muted svg .sound-wave {
+  opacity: 0.15;
+}
+
+.icon-btn .mute-slash {
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.icon-btn.muted .mute-slash {
+  opacity: 1;
+}
+
+/* Purely pictorial non-text gesture coach ripple (fades out automatically on interaction) */
+#gesture-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 15;
+  opacity: 0.88;
+  transition: opacity 0.5s ease;
+  background: rgba(46, 30, 22, 0.48);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 2px solid rgba(255, 245, 230, 0.48);
+  border-radius: 999px;
+  padding: 8px 18px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+#gesture-hint.hidden {
+  opacity: 0;
+}
+
+#gesture-hint svg {
+  width: 124px;
+  height: 40px;
+  overflow: visible;
+}
+
+@keyframes hintFloatUp {
+  0%, 100% { transform: translateY(5px); opacity: 0.55; }
+  50% { transform: translateY(-6px); opacity: 1; }
+}
+
+@keyframes hintShakeX {
+  0%, 100% { transform: translateX(-5px); }
+  50% { transform: translateX(5px); }
+}
+
+.hint-suck-arrow {
+  animation: hintFloatUp 1.5s ease-in-out infinite;
+}
+
+.hint-shake-cup {
+  animation: hintShakeX 0.9s ease-in-out infinite;
+}
