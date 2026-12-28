@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Iron Beads Studio 3D</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="studio-root">
+    <canvas id="webgl-canvas"></canvas>
+
+    <div id="hud-bar">
+      <div class="hud-group">
+        <!-- Wordless 3D Perspective Camera View Cycler SVG Icon -->
+        <button id="btn-camera-view" class="icon-btn" type="button" aria-label="camera">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z" />
+            <circle cx="12" cy="12" r="3.2" />
+          </svg>
+        </button>
+
+        <!-- Wordless Sweep Unmelted Beads to Spare Corner Pile Brush SVG Icon -->
+        <button id="btn-sweep-board" class="icon-btn" type="button" aria-label="sweep">
+          <svg viewBox="0 0 24 24">
+            <path d="M4 19h16" />
+            <path d="M9 4l6 6-5.5 5.5a2.1 2.1 0 0 1-3 0l-1-1a2.1 2.1 0 0 1 0-3L11 6" />
+            <path d="M14 5l5 5" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Wordless 3-Stage Progression & Board Selector Icons (5x5 Small -> 8x8 Medium -> 10x10 Shaped Star/Cat) -->
+      <div id="stage-dots">
+        <button id="stage-pip-0" class="stage-pip is-active is-unlocked" type="button" aria-label="stage-small">
+          <svg viewBox="0 0 24 24">
+            <circle cx="8.5" cy="8.5" r="2.3" />
+            <circle cx="15.5" cy="8.5" r="2.3" />
+            <circle cx="8.5" cy="15.5" r="2.3" />
+            <circle cx="15.5" cy="15.5" r="2.3" />
+          </svg>
+        </button>
+        <button id="stage-pip-1" class="stage-pip is-locked" type="button" aria-label="stage-medium">
+          <svg viewBox="0 0 24 24">
+            <circle cx="6.5" cy="6.5" r="1.7" />
+            <circle cx="12" cy="6.5" r="1.7" />
+            <circle cx="17.5" cy="6.5" r="1.7" />
+            <circle cx="6.5" cy="12" r="1.7" />
+            <circle cx="12" cy="12" r="1.7" />
+            <circle cx="17.5" cy="12" r="1.7" />
+            <circle cx="6.5" cy="17.5" r="1.7" />
+            <circle cx="12" cy="17.5" r="1.7" />
+            <circle cx="17.5" cy="17.5" r="1.7" />
+          </svg>
+        </button>
+        <button id="stage-pip-2" class="stage-pip is-locked" type="button" aria-label="stage-shaped">
+          <svg viewBox="0 0 24 24">
+            <polygon points="12,3 14.8,8.8 21.2,9.7 16.5,14.2 17.6,20.6 12,17.5 6.4,20.6 7.5,14.2 2.8,9.7 9.2,8.8" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="hud-group">
+        <!-- Wordless Audio Mute/Unmute SVG Icon -->
+        <button id="btn-sound-toggle" class="icon-btn" type="button" aria-label="sound">
+          <svg viewBox="0 0 24 24">
+            <polygon points="4,9 8.5,9 13.5,4.5 13.5,19.5 8.5,15 4,15" />
+            <path class="sound-wave" d="M16.8 8.5a5 5 0 0 1 0 7" />
+            <path class="sound-wave" d="M19.5 6a8.5 8.5 0 0 1 0 12" />
+            <line class="mute-slash" x1="3" y1="3" x2="21" y2="21" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="js/color_oklch.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/geometry.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/stages.js"></script>
+  <script src="js/heatSim.js"></script>
+  <script src="js/main.js"></script>
+</body>
+<!--
+================================================================================
+【1. 熱伝導シミュレーション法（2次元離散熱伝導方程式）仕様明記】
+- 格子の解像度 (GRID_RES): 30 × 30 セル（全900セル、各フレーム4サブステップ積分 Δt_sub = 1/240 s）
+- 熱の拡散係数 (THERMAL_DIFFUSIVITY_ALPHA): 30.0 cell^2/s（CFL安定条件 α・Δt_sub = 0.125 < 0.25）
+- 環境放熱係数 (COOLING_GAMMA): 0.45 s^-1（室温 T_AMB = 22.0 ℃、アイロン底面温度 T_IRON = 185.0 ℃、アイロン接触熱伝達率 CONTACT_CONDUCTANCE = 7.4 s^-1）
+- 軟化・溶融開始温度閾値 (T_MELT): 65.0 ℃（これを超えた温度超過分の時間積分で各ビーズの溶融度 m ∈ [0, 2.30] が進行）
+- 隣接ビーズ構造融合の閾値 (FUSE_THRESHOLD): ペア平均溶融度 0.36 以上 かつ 各ビーズ個別溶融度 MIN_SINGLE_FUSE = 0.24 以上（対角隣接は 0.82 / 0.68 以上）
+- 穴完全閉塞・高光沢化の閾値 (GLOSS_THRESHOLD): 平均溶融度 0.82 以上
+- 過溶融マーブル混色・コミカル波打ち変形の閾値 (OVERMELT_THRESHOLD): 溶融度 1.48 以上（色素熱拡散開始 PIGMENT_DIFFUSION_ONSET = 0.98）
+
+================================================================================
+【2. 物の量・3段階構成・連鎖と2種蓄積の仕組み】
+- 段階進行（全3段階＋各複数モチーフ循環）：
+  * 第1段階：5×5マス（お手本色ガイド付き小プレート：ハート・ひよこ）
+  * 第2段階：8×8マス（7×7〜8×8マス相当、シルエットガイド＋8色の陶器小皿から自由配色：花・ちょうちょ）
+  * 第3段階：10×10マス変形型板（9×9〜10×10マス相当、星形変形型板・ネコ耳シルエット変形型板で自由配色＆部分溶融デザイン）
+- ビーズパレット数：8色（各小皿に実3D中空ビーズ26粒×8皿＝208粒常設、余りビーズ山は最大650粒のInstancedMesh物理蓄積、飾り棚・壁フックは12基の真鍮フック＋2段ウォールナット棚に完成3Dプレートを順次蓄積）
+- 連鎖と蓄積の伝播ルール（要素A → 要素B → 要素C）：
+  1) 配置と弾き出し連鎖：小皿タップで色選択 → 型板タップ/ドラッグ（半径 1.48×cellPitch のマグネット吸着）で中空ビーズ配置＆ペンタトニック音階上昇 → 既存ビーズを別色で上書きすると旧ビーズが物理放物線で弾け飛び、机左隅の「余りビーズの溜まり山（蓄積②）」へ転がり落ちて積み上がる。
+  2) 熱伝導と融合・混色連鎖（要素A: 3Dアイロン座標/移動速度 → 要素B: 30×30温度場Tのラプラシアン熱拡散と各ビーズ溶融度m・OKLCH混色 → 要素C: シート剥離時のBFS連結成分解析と完成/崩壊分岐）：
+     アイロン接触セルから隣接セルへ熱が毎サブステップ伝導し、閾値を超えたビーズは穴が縮小して隣接ビーズ間に実3D融合ブリッジが成長、さらに高温維持部では隣接ビーズ同士のOKLCH色相が熱拡散でマーブル状に混ざり合う。
+  3) 完成の一拍と2種蓄積への分配：シート左前角のめくれタブをタップして剥がすとBFS連結判定が走り、成立時は溶け具合そのままの3Dプレートが「背面飾り棚・真鍮フックの完成品コレクション（蓄積①）」へ追加展示（タップで振り子揺れ＆音色変化）され、未結合の端粒や熱不足崩壊時の脱落粒はすべて「机左隅の余りビーズ山（蓄積②）」（撫でるとジャラジャラ跳ねる）へ物理蓄積される。
+
+================================================================================
+【3. インタラクティブ実装の完了条件：具体的入力値・発火条件式・到達状態ID・構造変化（4分岐検証）】
+(検証関数 window.__verifyInteractiveStates() により実行時にも決定論的にアサート可能)
+
+1) ケース1（熱不足・即時剥離 → 自動補正なしの目標不成立状態）
+   - 具体的入力値: アイロン接触時間 duration = 0.20s、座標 (x = -1.2, z = -1.2) に一瞬触れてすぐシート角をタップ剥離
+   - 発火条件式: fusedRatio < 0.62 || largestClusterRatio < 0.70 || avgMelt < 0.36  (実測値: fusedRatio = 0.000, largestClusterRatio = 0.063, avgMelt = 0.050)
+   - 到達状態ID: STATE_FAIL_UNFUSED_COLLAPSE
+   - 発生する構造変化: 自動補正は一切行われず、未融合ビーズがペグから外れて机左隅の余りビーズ山（蓄積②）へ物理落下・加算される。飾り棚コレクション（蓄積①）は増えず、次ステージも解放されず、型板上に空いたマスへビーズを再補充して再アイロンする修復操作のみが実行可能になる。
+
+2) ケース2（素早い均等アイロンがけ → 粒くっきりドット絵プレート完成）
+   - 具体的入力値: アイロン接触時間 duration = 1.35s、軌道 x = sin(7.5*t)*1.15, z = -1.1 + (t/1.35)*2.2 で素早く全体を撫でて剥離
+   - 発火条件式: fusedRatio >= 0.62 && largestClusterRatio >= 0.70 && 0.36 <= avgMelt < 0.82 && overMeltRatio < 0.28  (実測値: fusedRatio = 0.813, largestClusterRatio = 0.813, avgMelt = 0.559, overMeltRatio = 0.000)
+   - 到達状態ID: STATE_SUCCESS_CRISP_PIXEL
+   - 発生する構造変化: 中央の丸穴と粒の輪郭が残った低光沢(matBeadResin)ドット絵3Dプレートメッシュが生成されて飾り棚フック（蓄積①）に追加展示（タップ時木琴音）され、未結合の外周粒があれば余りビーズ山（蓄積②）へこぼれ落ち、次ステージの型板がアンロックされる。
+
+3) ケース3（適度な速度の丁寧なアイロンがけ → ツヤツヤ完全融合プレート完成）
+   - 具体的入力値: アイロン接触時間 duration = 2.60s、軌道 x = sin(5.0*t)*1.15, z = cos(2.6*t)*0.95 で全体をじっくり撫でて剥離
+   - 発火条件式: fusedRatio >= 0.62 && largestClusterRatio >= 0.80 && 0.82 <= avgMelt < 1.48 && overMeltRatio < 0.28  (実測値: fusedRatio = 1.000, largestClusterRatio = 1.000, avgMelt = 1.101, overMeltRatio = 0.125)
+   - 到達状態ID: STATE_SUCCESS_GLOSSY_FUSED
+   - 発生する構造変化: ビーズ中央穴がコアプラグで完全に閉塞し高光沢(matBeadGlossy, roughness=0.15)かつ太い融合ブリッジで一体化した3Dプレートメッシュが飾り棚フック（蓄積①）へ展示（タップ時グロッケン和音）され、次ステージの型板がアンロックされる。
+
+4) ケース4（低速・長時間滞留アイロンがけ → とろ〜りマーブル波打ちプレート完成）
+   - 具体的入力値: アイロン接触時間 duration = 4.60s、軌道 x = sin(2.0*t)*0.85, z = cos(1.6*t)*0.75 で中央付近を長く温め続けて剥離
+   - 発火条件式: fusedRatio >= 0.62 && largestClusterRatio >= 0.70 && (overMeltRatio >= 0.28 || avgMelt >= 1.48)  (実測値: fusedRatio = 1.000, largestClusterRatio = 1.000, avgMelt = 1.786, overMeltRatio = 0.688)
+   - 到達状態ID: STATE_SUCCESS_MARBLE_WARP
+   - 発生する構造変化: 隣接ビーズ間でOKLCH色空間の熱拡散混色が進行し、横方向へぷっくり膨張＆Z方向へサイン波状にコミカルに歪んだ「とろけマーブル3Dプレート」が生成されて飾り棚フック（蓄積①）へ展示（タップ時ビブラフォン揺れ音）され、蒸気エフェクト放出とともに次ステージがアンロックされる。
+
+================================================================================
+【4. 全マテリアル・プロシージャルテクスチャ対応表（map / bumpMap / roughnessMap）】
+主要PBRマテリアル（全12種：すべて実行時Canvas 2D生成の同一描画から map / bumpMap / roughnessMap の3マップを割り当て）：
+| No | マテリアルID        | 対象オブジェクト（主要表面）                                   | 生成関数（解像度）                          | map                     | bumpMap                     | roughnessMap                     | roughness | metalness |
+|----|---------------------|----------------------------------------------------------------|---------------------------------------------|-------------------------|-----------------------------|----------------------------------|-----------|-----------|
+| 01 | matWorkbenchOak     | 作業台天板・木工テーブル地面（オーク材）                       | generateOakWoodTextures (1024x1024)         | matWorkbenchOak.map     | matWorkbenchOak.bumpMap     | matWorkbenchOak.roughnessMap     | 0.58      | 0.02      |
+| 02 | matWalnutTrim       | 飾り棚2段・余りビーズ木枠・壁額縁・梁・アイロン持ち手・視点ノブ| generateDarkWalnutTextures (512x512)        | matWalnutTrim.map       | matWalnutTrim.bumpMap       | matWalnutTrim.roughnessMap       | 0.46      | 0.04      |
+| 03 | matLinenMat         | 作業台リネンマット・アイロン布巻きコード（織り布）             | generateWovenFabricTextures (512x512)       | matLinenMat.map         | matLinenMat.bumpMap         | matLinenMat.roughnessMap         | 0.88      | 0.00      |
+| 04 | matCorkWall         | 工房背面コルクボード壁                                         | generateCorkWallTextures (1024x1024)        | matCorkWall.map         | matCorkWall.bumpMap         | matCorkWall.roughnessMap         | 0.90      | 0.00      |
+| 05 | matPegboardAcrylic  | 型板ベース（5x5/8x8/10x10星・ネコ変形）・ペグ突起              | generatePegboardPlasticTextures (512x512)   | matPegboardAcrylic.map  | matPegboardAcrylic.bumpMap  | matPegboardAcrylic.roughnessMap  | 0.36      | 0.03      |
+| 06 | matBeadResin        | 小皿ビーズ・配置ビーズリング・粒くっきり完成品・余りビーズ山   | generateBeadResinTextures (512x512)         | matBeadResin.map        | matBeadResin.bumpMap        | matBeadResin.roughnessMap        | 0.36      | 0.03      |
+| 07 | matBeadGlossy       | 熱溶融コア・隣接融合ブリッジ・ツヤツヤ完成品・とろけ完成品     | generateBeadResinTextures (512x512)         | matBeadGlossy.map       | matBeadGlossy.bumpMap       | matBeadGlossy.roughnessMap       | 0.15      | 0.05      |
+| 08 | matCeramicBowl      | 8色ビーズ陶器小皿・アイロン耐熱置き台（ストーンウェア陶器）    | generateCeramicGlazeTextures (512x512)      | matCeramicBowl.map      | matCeramicBowl.bumpMap      | matCeramicBowl.roughnessMap      | 0.20      | 0.05      |
+| 09 | matBrushedSteel     | アイロン底面ソールプレート（ヘアラインステンレス金属）         | generateMetalOrEnamelTextures(steel,512x512)| matBrushedSteel.map     | matBrushedSteel.bumpMap     | matBrushedSteel.roughnessMap     | 0.22      | 0.88      |
+| 10 | matBrassHook        | 壁掛け真鍮フック12基・吊り環・温度ダイヤル・視点ノブ金具       | generateMetalOrEnamelTextures(brass,512x512)| matBrassHook.map        | matBrassHook.bumpMap        | matBrassHook.roughnessMap        | 0.26      | 0.84      |
+| 11 | matIronShell        | アイロン本体カバー（コーラルホーロー塗装金属）                 | generateMetalOrEnamelTextures(enamel,512x512)| matIronShell.map       | matIronShell.bumpMap        | matIronShell.roughnessMap        | 0.24      | 0.16      |
+| 12 | matParchmentSheet   | クッキングシート（半透明パーチメント紙）                       | generateParchmentPaperTextures (512x512)    | matParchmentSheet.map   | matParchmentSheet.bumpMap   | matParchmentSheet.roughnessMap   | 0.62      | 0.00      |
+
+補助エフェクト・環境・非言語ガイド用特殊マテリアル（全8種）：
+- baseShadowMat (MeshBasicMaterial): 接地部AO接触影デカール (map: createRadialContactShadowTexture 512x512 放射グラデーション透過テクスチャ)
+- skyMat (MeshBasicMaterial): 遠景スカイドーム空グラデーション (map: createSkyGradientTexture 512x512 OKLCH空＆雲プロシージャルテクスチャ)
+- thermalOverlayMat (MeshBasicMaterial): クッキングシート上のリアルタイム30×30→60×60熱伝導可視化オーバーレイ (map: thermalTex CanvasTexture)
+- smat (MeshBasicMaterial): アイロン蒸気パーティクル (map: createSteamPuffTexture 128x128 放射グラデーション透過テクスチャ)
+- guideRingMat / haloMat / snapPreviewMat / ironInviteMat / peelHintMat / moteMat (MeshBasicMaterial): 非言語誘導発光リングおよび陽だまり塵エフェクト
+- RoomEnvironment (roomMat / mainLightMat / warmFillMat / coolSkyMat): PMREMGenerator環境反射マップ生成専用オフスクリーンシーン
+================================================================================
+-->
+</html>
