@@ -1,0 +1,3379 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>コップに みずを そそぎまくる — 3D SDF Raymarching</title>
+  <style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #241c16;
+  touch-action: none;
+}
+
+#game-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#webgl-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+
+#webgl-canvas:active {
+  cursor: grabbing;
+}
+
+/* Wordless floating icon controls (zero text, zero digits) */
+#icon-bar {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  gap: 12px;
+  z-index: 20;
+  pointer-events: auto;
+}
+
+.icon-btn {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 246, 228, 0.72);
+  background: rgba(44, 34, 26, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(15, 10, 6, 0.34);
+  transition: transform 0.16s cubic-bezier(0.25, 1.3, 0.5, 1), background 0.2s ease;
+}
+
+.icon-btn:hover {
+  background: rgba(62, 48, 36, 0.76);
+  transform: scale(1.06);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.icon-btn svg {
+  width: 28px;
+  height: 28px;
+  stroke: #fff7e8;
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-btn.muted svg .sound-wave {
+  opacity: 0.18;
+}
+
+.icon-btn.pulse-ready {
+  animation: gentlePulse 1.35s ease-in-out infinite;
+  border-color: rgba(255, 224, 130, 0.95);
+}
+
+@keyframes gentlePulse {
+  0%, 100% { transform: scale(1); box-shadow: 0 6px 18px rgba(15, 10, 6, 0.34); }
+  50% { transform: scale(1.1); box-shadow: 0 0 22px rgba(255, 214, 110, 0.65); }
+}
+
+@media (max-width: 640px) {
+  #icon-bar {
+    top: 12px;
+    right: 12px;
+    gap: 10px;
+  }
+  .icon-btn {
+    width: 48px;
+    height: 48px;
+  }
+  .icon-btn svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+
+</style>
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Wordless SVG-only icon controls (zero text, zero digits) -->
+    <div id="icon-bar">
+      <button id="btn-sound" class="icon-btn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M11 5L6 9H3v6h3l5 4V5z"></path>
+          <path class="sound-wave" d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path class="sound-wave" d="M18.8 5.8a9 9 0 0 1 0 12.4"></path>
+        </svg>
+      </button>
+      <button id="btn-reset" class="icon-btn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7"></path>
+          <polyline points="3 4 3 9 8 9"></polyline>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+/* ==========================================================================
+ * color_textures.js
+ * - OKLCH perceptual color space converter (saturated midtones + rich darks)
+ * - 8 Fast Procedural Canvas 2D texture generators (512x512 & 1024x1024)
+ *   producing matched { map, bumpMap, roughnessMap } triplets from the same draw
+ * - Radial contact shadow (AO) texture generator
+ * ========================================================================== */
+(function () {
+  'use strict';
+
+  // Fast precomputed tileable 256x256 multi-octave noise LUT for <80ms startup at 1024x1024
+  const LUT_SIZE = 256;
+  const LUT_MASK = 255;
+
+  function buildFbmLut(seed) {
+    let s = seed >>> 0;
+    function rnd() {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    }
+    const gSize = 64;
+    const base = new Float32Array(gSize * gSize);
+    for (let i = 0; i < base.length; i++) base[i] = rnd();
+
+    function sampleGrid(x, y, freq) {
+      const gx = ((x * freq) % gSize + gSize) % gSize;
+      const gy = ((y * freq) % gSize + gSize) % gSize;
+      const ix = gx | 0;
+      const iy = gy | 0;
+      const fx = gx - ix;
+      const fy = gy - iy;
+      const ux = fx * fx * (3 - 2 * fx);
+      const uy = fy * fy * (3 - 2 * fy);
+      const ix1 = (ix + 1) % gSize;
+      const iy1 = (iy + 1) % gSize;
+      const a = base[iy * gSize + ix];
+      const b = base[iy * gSize + ix1];
+      const c = base[iy1 * gSize + ix];
+      const d = base[iy1 * gSize + ix1];
+      return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    }
+
+    const lut = new Float32Array(LUT_SIZE * LUT_SIZE);
+    for (let y = 0; y < LUT_SIZE; y++) {
+      const ny = y / LUT_SIZE;
+      for (let x = 0; x < LUT_SIZE; x++) {
+        const nx = x / LUT_SIZE;
+        const v = (
+          0.52 * sampleGrid(nx, ny, 8) +
+          0.28 * sampleGrid(nx, ny, 16) +
+          0.14 * sampleGrid(nx, ny, 32) +
+          0.06 * sampleGrid(nx, ny, 64)
+        );
+        lut[y * LUT_SIZE + x] = v;
+      }
+    }
+    return lut;
+  }
+
+  const NOISE_A = buildFbmLut(101);
+  const NOISE_B = buildFbmLut(317);
+
+  // OKLCH (L in [0..1], C in [0..0.4], hDeg in [0..360]) -> sRGB [r,g,b] (0..255)
+  function oklchToRgb(L, C, hDeg) {
+    const hRad = (hDeg * Math.PI) / 180;
+    const a = C * Math.cos(hRad);
+    const b = C * Math.sin(hRad);
+
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const rLin = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    const gLin = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    const bLin = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+
+    function toSrgb(c) {
+      const cl = c < 0 ? 0 : (c > 1 ? 1 : c);
+      const sr = cl <= 0.0031308 ? 12.92 * cl : 1.055 * Math.pow(cl, 1 / 2.4) - 0.055;
+      return (sr * 255 + 0.5) | 0;
+    }
+    return [toSrgb(rLin), toSrgb(gLin), toSrgb(bLin)];
+  }
+
+  // Precompute a 256-step OKLCH gradient Ramp for ultra-fast inner pixel loops
+  function buildOklchRamp(L0, C0, H0, L1, C1, H1) {
+    const ramp = new Uint8Array(256 * 3);
+    for (let i = 0; i < 256; i++) {
+      const t = i / 255;
+      const rgb = oklchToRgb(
+        L0 + (L1 - L0) * t,
+        C0 + (C1 - C0) * t,
+        H0 + (H1 - H0) * t
+      );
+      ramp[i * 3] = rgb[0];
+      ramp[i * 3 + 1] = rgb[1];
+      ramp[i * 3 + 2] = rgb[2];
+    }
+    return ramp;
+  }
+
+  function oklchThreeColor(L, C, hDeg) {
+    const rgb = oklchToRgb(L, C, hDeg);
+    return new THREE.Color(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255);
+  }
+
+  function makeCanvas(w, h) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  function wrapTexture(canvas, repeatX, repeatY, isColor) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX || 1, repeatY || 1);
+    if (isColor) {
+      tex.encoding = THREE.sRGBEncoding;
+    }
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  function makeTripletCanvases(w, h) {
+    const colC = makeCanvas(w, h);
+    const bumpC = makeCanvas(w, h);
+    const roughC = makeCanvas(w, h);
+    const colCtx = colC.getContext('2d');
+    const bumpCtx = bumpC.getContext('2d');
+    const roughCtx = roughC.getContext('2d');
+    return {
+      colC: colC, bumpC: bumpC, roughC: roughC,
+      colCtx: colCtx, bumpCtx: bumpCtx, roughCtx: roughCtx,
+      colImg: colCtx.createImageData(w, h),
+      bumpImg: bumpCtx.createImageData(w, h),
+      roughImg: roughCtx.createImageData(w, h)
+    };
+  }
+
+  function commitTriplet(pack, repX, repY) {
+    pack.colCtx.putImageData(pack.colImg, 0, 0);
+    pack.bumpCtx.putImageData(pack.bumpImg, 0, 0);
+    pack.roughCtx.putImageData(pack.roughImg, 0, 0);
+    return {
+      map: wrapTexture(pack.colC, repX, repY, true),
+      bumpMap: wrapTexture(pack.bumpC, repX, repY, false),
+      roughnessMap: wrapTexture(pack.roughC, repX, repY, false)
+    };
+  }
+
+  function writePixel(cd, bd, rd, idx4, ramp, tCol, bump01, rough01) {
+    const ci = (tCol < 0 ? 0 : (tCol > 1 ? 255 : (tCol * 255) | 0)) * 3;
+    cd[idx4] = ramp[ci];
+    cd[idx4 + 1] = ramp[ci + 1];
+    cd[idx4 + 2] = ramp[ci + 2];
+    cd[idx4 + 3] = 255;
+
+    const bv = bump01 < 0 ? 0 : (bump01 > 1 ? 255 : (bump01 * 255) | 0);
+    bd[idx4] = bv;
+    bd[idx4 + 1] = bv;
+    bd[idx4 + 2] = bv;
+    bd[idx4 + 3] = 255;
+
+    const rv = rough01 < 0 ? 0 : (rough01 > 1 ? 255 : (rough01 * 255) | 0);
+    rd[idx4] = rv;
+    rd[idx4 + 1] = rv;
+    rd[idx4 + 2] = rv;
+    rd[idx4 + 3] = 255;
+  }
+
+  // 1. WOOD GRAIN TEXTURE (1024x1024 Oak Tabletop & Furniture / Coasters)
+  function createWoodTextureSet(w, h, opts) {
+    const width = w || 1024;
+    const height = h || 1024;
+    const baseL = (opts && opts.baseL) || 0.52;
+    const baseC = (opts && opts.baseC) || 0.102;
+    const baseH = (opts && opts.baseH) || 61;
+    const planks = (opts && opts.planks) || 6;
+    const ramp = buildOklchRamp(baseL - 0.13, baseC + 0.015, baseH - 4, baseL + 0.11, baseC - 0.01, baseH + 4);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const ny = y / height;
+      const pIdx = (ny * planks) | 0;
+      const pFrac = ny * planks - pIdx;
+      const seam = pFrac < 0.014 || pFrac > 0.986;
+      const pShift = ((pIdx % 3) - 1) * 0.08;
+      const ly = (y >> 1) & LUT_MASK;
+      const lyFine = (y * 3) & LUT_MASK;
+
+      for (let x = 0; x < width; x++) {
+        const lx = (x >> 2) & LUT_MASK;
+        const warp = NOISE_A[ly * LUT_SIZE + lx];
+        const fiber = NOISE_B[lyFine * LUT_SIZE + ((x * 2) & LUT_MASK)];
+        const ring = 0.5 + 0.5 * Math.sin((ny * 20.0 + warp * 4.8) * Math.PI * 2);
+
+        let tCol = 0.25 + 0.52 * ring + 0.22 * fiber + pShift;
+        let bVal = 0.38 + 0.38 * ring + 0.22 * fiber;
+        let rVal = 0.46 + 0.30 * (1 - ring) + 0.14 * fiber;
+        if (seam) {
+          tCol *= 0.35;
+          bVal = 0.12;
+          rVal = 0.90;
+        }
+        writePixel(cd, bd, rd, (y * width + x) * 4, ramp, tCol, bVal, rVal);
+      }
+    }
+    return commitTriplet(pack, (opts && opts.repX) || 1, (opts && opts.repY) || 1);
+  }
+
+  // 2. TERRACOTTA & STONE TILE GROUND TEXTURE (1024x1024 Floor/Ground)
+  function createStoneTileFloorTextureSet(w, h) {
+    const width = w || 1024;
+    const height = h || 1024;
+    const tileRamp = buildOklchRamp(0.38, 0.078, 39, 0.56, 0.105, 47);
+    const mortarRamp = buildOklchRamp(0.30, 0.025, 66, 0.44, 0.035, 72);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+    const tiles = 6;
+
+    for (let y = 0; y < height; y++) {
+      const v = (y / height) * tiles;
+      const ty = v | 0;
+      const fv = v - ty;
+      const ly = y & LUT_MASK;
+      for (let x = 0; x < width; x++) {
+        const u = (x / width) * tiles;
+        const tx = u | 0;
+        const fu = u - tx;
+        const edge = Math.min(fu < 1 - fu ? fu : 1 - fu, fv < 1 - fv ? fv : 1 - fv);
+        const n1 = NOISE_A[((ly + ty * 37) & LUT_MASK) * LUT_SIZE + ((x + tx * 53) & LUT_MASK)];
+        const sp = NOISE_B[((y * 3) & LUT_MASK) * LUT_SIZE + ((x * 3) & LUT_MASK)];
+        const idx4 = (y * width + x) * 4;
+
+        if (edge < 0.036) {
+          const et = edge / 0.036;
+          writePixel(cd, bd, rd, idx4, mortarRamp, 0.3 + 0.5 * sp, 0.12 + 0.32 * et, 0.92);
+        } else {
+          const tvar = ((tx * 7 + ty * 13) % 5 - 2) * 0.06;
+          writePixel(cd, bd, rd, idx4, tileRamp, 0.25 + 0.55 * n1 + 0.2 * sp + tvar, 0.52 + 0.35 * n1, 0.58 + 0.26 * (1 - n1));
+        }
+      }
+    }
+    return commitTriplet(pack, 3, 3);
+  }
+
+  // 3. PLASTER & WARM BRICK WALL TEXTURE (512x512 Stone/Brick)
+  function createBrickPlasterTextureSet(w, h) {
+    const width = w || 512;
+    const height = h || 512;
+    const brickRamp = buildOklchRamp(0.52, 0.055, 66, 0.68, 0.072, 78);
+    const mortarRamp = buildOklchRamp(0.46, 0.032, 74, 0.60, 0.042, 78);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const rv = (y / height) * 8;
+      const row = rv | 0;
+      const fy = rv - row;
+      const stag = (row & 1) * 0.5;
+      const ly = y & LUT_MASK;
+      for (let x = 0; x < width; x++) {
+        const cu = (x / width) * 4 + stag;
+        const col = cu | 0;
+        const fx = cu - col;
+        const mortar = Math.min((fx < 1 - fx ? fx : 1 - fx) * 1.8, fy < 1 - fy ? fy : 1 - fy);
+        const tr = NOISE_A[ly * LUT_SIZE + (x & LUT_MASK)];
+        const gr = NOISE_B[((y * 2) & LUT_MASK) * LUT_SIZE + ((x * 2) & LUT_MASK)];
+        const idx4 = (y * width + x) * 4;
+
+        if (mortar < 0.075) {
+          writePixel(cd, bd, rd, idx4, mortarRamp, gr, 0.20 + 0.25 * gr, 0.90);
+        } else {
+          const bShift = ((row * 5 + col * 11) % 5 - 2) * 0.06;
+          writePixel(cd, bd, rd, idx4, brickRamp, 0.2 + 0.6 * tr + 0.2 * gr + bShift, 0.52 + 0.36 * tr, 0.72 + 0.18 * (1 - tr));
+        }
+      }
+    }
+    return commitTriplet(pack, 2, 2);
+  }
+
+  // 4. WOVEN LINEN FABRIC TEXTURE (512x512 Cloth Runner & Book Cloth)
+  function createWovenFabricTextureSet(w, h, hueDeg) {
+    const width = w || 512;
+    const height = h || 512;
+    const hBase = hueDeg || 156;
+    const clothRamp = buildOklchRamp(0.56, 0.058, hBase - 4, 0.73, 0.078, hBase + 4);
+    const stripeRamp = buildOklchRamp(0.45, 0.12, 36, 0.60, 0.14, 42);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const ny = y / height;
+      const weft = Math.sin(y * 0.55);
+      const stripe = Math.abs(ny - 0.14) < 0.035 || Math.abs(ny - 0.86) < 0.035;
+      const ly = y & LUT_MASK;
+      for (let x = 0; x < width; x++) {
+        const warp = Math.sin(x * 0.55);
+        const cross = 0.5 + 0.25 * warp + 0.25 * weft;
+        const slub = NOISE_A[ly * LUT_SIZE + (x & LUT_MASK)];
+        writePixel(
+          cd, bd, rd, (y * width + x) * 4,
+          stripe ? stripeRamp : clothRamp,
+          0.25 + 0.5 * cross + 0.25 * slub,
+          0.32 + 0.48 * cross + 0.18 * slub,
+          0.80 + 0.16 * (1 - cross)
+        );
+      }
+    }
+    return commitTriplet(pack, 2, 2);
+  }
+
+  // 5. BRUSHED METAL TEXTURE (512x512 Brass & Steel Hardware)
+  function createBrushedMetalTextureSet(w, h, opts) {
+    const width = w || 512;
+    const height = h || 512;
+    const baseL = (opts && opts.baseL) || 0.74;
+    const baseC = (opts && opts.baseC) || 0.122;
+    const baseH = (opts && opts.baseH) || 82;
+    const ramp = buildOklchRamp(baseL - 0.10, baseC + 0.01, baseH - 2, baseL + 0.08, baseC - 0.01, baseH + 2);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const streak = NOISE_B[((y * 5) & LUT_MASK) * LUT_SIZE + 17];
+      const ly = y & LUT_MASK;
+      for (let x = 0; x < width; x++) {
+        const patina = NOISE_A[ly * LUT_SIZE + (x & LUT_MASK)];
+        const micro = NOISE_B[((y * 4) & LUT_MASK) * LUT_SIZE + ((x >> 2) & LUT_MASK)];
+        const brush = 0.55 * streak + 0.45 * micro;
+        writePixel(
+          cd, bd, rd, (y * width + x) * 4, ramp,
+          0.2 + 0.65 * brush + 0.15 * patina,
+          0.42 + 0.40 * brush + 0.14 * patina,
+          0.18 + 0.22 * (1 - brush) + 0.10 * patina
+        );
+      }
+    }
+    return commitTriplet(pack, 1, 1);
+  }
+
+  // 6. GLAZED CERAMIC TEXTURE (512x512 Pitcher, Saucer, Planter)
+  function createGlazedCeramicTextureSet(w, h, opts) {
+    const width = w || 512;
+    const height = h || 512;
+    const baseL = (opts && opts.baseL) || 0.50;
+    const baseC = (opts && opts.baseC) || 0.138;
+    const baseH = (opts && opts.baseH) || 232;
+    const glazeRamp = buildOklchRamp(baseL - 0.09, baseC + 0.02, baseH - 6, baseL + 0.11, baseC - 0.01, baseH + 6);
+    const bandRamp = buildOklchRamp(Math.min(0.84, baseL + 0.18), baseC * 0.5, baseH, Math.min(0.90, baseL + 0.28), baseC * 0.4, baseH);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const ny = y / height;
+      const ridge = 0.5 + 0.5 * Math.sin(ny * Math.PI * 38);
+      const band = Math.abs(ny - 0.28) < 0.045;
+      const ly = y & LUT_MASK;
+      for (let x = 0; x < width; x++) {
+        const flow = NOISE_A[ly * LUT_SIZE + (x & LUT_MASK)];
+        const sp = NOISE_B[((y * 2) & LUT_MASK) * LUT_SIZE + ((x * 2) & LUT_MASK)];
+        writePixel(
+          cd, bd, rd, (y * width + x) * 4,
+          band ? bandRamp : glazeRamp,
+          0.2 + 0.6 * flow + 0.2 * ridge,
+          0.48 + 0.24 * ridge + 0.24 * flow,
+          0.14 + 0.18 * (1 - flow) + (sp > 0.86 ? 0.20 : 0)
+        );
+      }
+    }
+    return commitTriplet(pack, 1, 1);
+  }
+
+  // 7. BOTANICAL / ORGANIC CORK & PETAL TEXTURE (512x512 Leaves, Petals, Cork, Duck)
+  function createOrganicBotanicalTextureSet(w, h, opts) {
+    const width = w || 512;
+    const height = h || 512;
+    const baseL = (opts && opts.baseL) || 0.48;
+    const baseC = (opts && opts.baseC) || 0.135;
+    const baseH = (opts && opts.baseH) || 146;
+    const veinStr = (opts && opts.veins !== undefined) ? opts.veins : 1.0;
+    const baseRough = (opts && opts.baseRough) || 0.44;
+    const ramp = buildOklchRamp(baseL - 0.09, baseC + 0.015, baseH - 5, Math.min(0.88, baseL + 0.11), baseC - 0.01, baseH + 5);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const ny = y / height;
+      const ly = y & LUT_MASK;
+      for (let x = 0; x < width; x++) {
+        const nx = x / width;
+        const cDist = Math.abs(nx - 0.5) * 2;
+        const vein = veinStr * Math.max(0, 0.5 * Math.sin((ny * 16 - cDist * 6) * Math.PI));
+        const cell = NOISE_A[ly * LUT_SIZE + (x & LUT_MASK)];
+        const pore = NOISE_B[((y * 2) & LUT_MASK) * LUT_SIZE + ((x * 2) & LUT_MASK)];
+        writePixel(
+          cd, bd, rd, (y * width + x) * 4, ramp,
+          0.25 + 0.55 * cell + 0.25 * vein,
+          0.42 + 0.34 * cell + 0.22 * vein - (pore > 0.85 ? 0.16 : 0),
+          baseRough + 0.24 * (1 - cell)
+        );
+      }
+    }
+    return commitTriplet(pack, 1, 1);
+  }
+
+  // 8. WATER SURFACE & CAUSTIC RIPPLE TEXTURE (512x512 Water Normal/Caustics & Bubbles)
+  function createWaterSurfaceTextureSet(w, h) {
+    const width = w || 512;
+    const height = h || 512;
+    const ramp = buildOklchRamp(0.64, 0.145, 216, 0.84, 0.095, 224);
+    const pack = makeTripletCanvases(width, height);
+    const cd = pack.colImg.data, bd = pack.bumpImg.data, rd = pack.roughImg.data;
+
+    for (let y = 0; y < height; y++) {
+      const ny = y / height;
+      const ly = y & LUT_MASK;
+      for (let x = 0; x < width; x++) {
+        const nx = x / width;
+        const w1 = Math.sin((nx * 3 + ny * 2) * Math.PI * 2);
+        const w2 = Math.sin((nx * -2 + ny * 4) * Math.PI * 2);
+        const turb = NOISE_A[ly * LUT_SIZE + (x & LUT_MASK)];
+        const caustic = (0.5 + 0.25 * (w1 + w2)) * 0.65 + turb * 0.35;
+        writePixel(cd, bd, rd, (y * width + x) * 4, ramp, caustic, caustic, 0.05 + 0.14 * (1 - caustic));
+      }
+    }
+    return commitTriplet(pack, 2, 2);
+  }
+
+  // Radial Contact Shadow (AO) texture (512x512)
+  function createContactShadowTexture() {
+    const size = 512;
+    const c = makeCanvas(size, size);
+    const ctx = c.getContext('2d');
+    const grad = ctx.createRadialGradient(size / 2, size / 2, size * 0.05, size / 2, size / 2, size * 0.49);
+    grad.addColorStop(0.0, 'rgba(20, 12, 6, 0.64)');
+    grad.addColorStop(0.45, 'rgba(24, 15, 8, 0.34)');
+    grad.addColorStop(0.78, 'rgba(28, 18, 10, 0.10)');
+    grad.addColorStop(1.0, 'rgba(28, 18, 10, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  window.GameMaterials = {
+    oklchToRgb: oklchToRgb,
+    oklchThreeColor: oklchThreeColor,
+    createWoodTextureSet: createWoodTextureSet,
+    createStoneTileFloorTextureSet: createStoneTileFloorTextureSet,
+    createBrickPlasterTextureSet: createBrickPlasterTextureSet,
+    createWovenFabricTextureSet: createWovenFabricTextureSet,
+    createBrushedMetalTextureSet: createBrushedMetalTextureSet,
+    createGlazedCeramicTextureSet: createGlazedCeramicTextureSet,
+    createOrganicBotanicalTextureSet: createOrganicBotanicalTextureSet,
+    createWaterSurfaceTextureSet: createWaterSurfaceTextureSet,
+    createContactShadowTexture: createContactShadowTexture
+  };
+})();
+
+</script>
+  <script>
+/* ==========================================================================
+ * sdf_raymarch.js
+ * True 3D World-Space GLSL SDF Raymarching for:
+ *   1. 3-Stage Morphing Vessel (小さなコップ -> 取っ手付きバケツ -> 大きなガラス水槽)
+ *      with elastic water-pressure swelling & rim wobble
+ *   2. Smooth-blended (smin) Liquid System:
+ *      - Contained water body + meniscus / convex surface-tension dome
+ *      - Ballistic parabolic pouring stream from 3D pitcher spout
+ *      - Falling & splashing droplets (3 / 8 / 16 droplets per pour tier)
+ *      - Rim overflow cascade + expanding organic table puddle
+ * ========================================================================== */
+(function () {
+  'use strict';
+
+  const VERTEX_SHADER = [
+    'varying vec3 vWorldPos;',
+    'void main() {',
+    '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+    '  vWorldPos = wp.xyz;',
+    '  gl_Position = projectionMatrix * viewMatrix * wp;',
+    '}'
+  ].join('\n');
+
+  const FRAGMENT_SHADER = [
+    'precision highp float;',
+    '',
+    'varying vec3 vWorldPos;',
+    '',
+    'uniform vec3 uCamPos;',
+    'uniform float uTime;',
+    'uniform float uMorph12;',        // 0->1: Small Glass Cup -> Enamel Bucket
+    'uniform float uMorph23;',        // 0->1: Enamel Bucket -> Large Glass Aquarium
+    'uniform float uFillRatio;',      // 0..1.15 relative to current vessel capacity
+    'uniform float uDomeHeight;',     // >0 when surface tension bulges above rim (85%..100%)
+    'uniform float uElasticBulge;',   // radial swelling of vessel before stage pop
+    'uniform float uWobbleAmp;',      // jelly quiver amplitude
+    'uniform float uPourStrength;',   // 0..1 active pouring stream strength
+    'uniform float uDropletCount;',   // 0, 3, 8, or 16 active droplets in stream
+    'uniform vec3 uSpoutPos;',        // world-space tip of 3D pitcher spout
+    'uniform float uOverflowAmount;', // 0..1 active overflow cascade & table puddle
+    'uniform float uRipplePulse;',    // interactive tap ripple pulse
+    'uniform vec3 uSunDir;',
+    'uniform vec3 uWaterShallowCol;',
+    'uniform vec3 uWaterDeepCol;',
+    'uniform vec3 uBucketTintCol;',
+    'uniform vec3 uSkyTopCol;',
+    'uniform vec3 uSkyHorizonCol;',
+    'uniform vec3 uTableTintCol;',
+    'uniform sampler2D uWaterTex;',
+    'uniform vec3 uBoxMin;',
+    'uniform vec3 uBoxMax;',
+    '',
+    '// ---- Polynomial Smooth Minimum & CSG Operators ----',
+    'float smin(float a, float b, float k) {',
+    '  float h = clamp(0.5 + 0.5 * (b - a) / max(k, 0.0001), 0.0, 1.0);',
+    '  return mix(b, a, h) - k * h * (1.0 - h);',
+    '}',
+    '',
+    'float smax(float a, float b, float k) {',
+    '  return -smin(-a, -b, k);',
+    '}',
+    '',
+    '// ---- Basic 3D Signed Distance Primitives ----',
+    'float sdSphere(vec3 p, float r) {',
+    '  return length(p) - r;',
+    '}',
+    '',
+    'float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {',
+    '  vec3 pa = p - a;',
+    '  vec3 ba = b - a;',
+    '  float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.00001), 0.0, 1.0);',
+    '  return length(pa - ba * h) - r;',
+    '}',
+    '',
+    'float sdTorus(vec3 p, vec2 t) {',
+    '  vec2 q = vec2(length(p.xz) - t.x, p.y);',
+    '  return length(q) - t.y;',
+    '}',
+    '',
+    'float sdCappedCone(vec3 p, float h, float r1, float r2) {',
+    '  vec2 q = vec2(length(p.xz), p.y);',
+    '  vec2 k1 = vec2(r2, h);',
+    '  vec2 k2 = vec2(r2 - r1, 2.0 * h);',
+    '  vec2 ca = vec2(q.x - min(q.x, (q.y < 0.0) ? r1 : r2), abs(q.y) - h);',
+    '  vec2 cb = q - k1 + k2 * clamp(dot(k1 - q, k2) / dot(k2, k2), 0.0, 1.0);',
+    '  float s = (cb.x < 0.0 && ca.y < 0.0) ? -1.0 : 1.0;',
+    '  return s * sqrt(max(min(dot(ca, ca), dot(cb, cb)), 0.0));',
+    '}',
+    '',
+    'float sdRoundBox(vec3 p, vec3 b, float r) {',
+    '  vec3 q = abs(p) - b;',
+    '  return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;',
+    '}',
+    '',
+    'float sdCappedCylinder(vec3 p, float h, float r) {',
+    '  vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h);',
+    '  return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));',
+    '}',
+    '',
+    '// ---- Current Vessel Dimensions Helper ----',
+    'float getVesselHeight() {',
+    '  float h12 = mix(0.76, 1.08, uMorph12);',
+    '  return mix(h12, 1.32, uMorph23);',
+    '}',
+    '',
+    'float getBaseOffset() {',
+    '  return 0.045;',
+    '}',
+    '',
+    '// Elastic water-pressure warp applied to vessel & inner cavity',
+    'vec3 warpVesselDomain(vec3 p) {',
+    '  float vh = getVesselHeight();',
+    '  float baseY = getBaseOffset();',
+    '  float ny = clamp((p.y - baseY) / max(vh, 0.1), 0.0, 1.15);',
+    '  float belly = sin(clamp(ny, 0.0, 1.0) * 3.14159265);',
+    '  float wobble = sin(uTime * 11.5 - ny * 7.5) * uWobbleAmp * ny;',
+    '  float scale = 1.0 + uElasticBulge * 0.20 * belly + wobble;',
+    '  vec3 q = p;',
+    '  q.xz /= max(scale, 0.5);',
+    '  return q;',
+    '}',
+    '',
+    '// ---- Stage 1..3 Outer Solid & Inner Cavity SDFs ----',
+    'void evalVesselShapes(vec3 rawP, out float dShell, out float dInnerCavity) {',
+    '  vec3 p = warpVesselDomain(rawP);',
+    '  float baseY = getBaseOffset();',
+    '',
+    '  // Stage 1: Small Glass Cup (1x volume)',
+    '  float h1 = 0.38;',
+    '  vec3 p1 = p - vec3(0.0, baseY + h1, 0.0);',
+    '  float outer1 = sdCappedCone(p1, h1, 0.27, 0.36) - 0.024;',
+    '  float lip1 = sdTorus(p - vec3(0.0, baseY + h1 * 2.0, 0.0), vec2(0.365, 0.024));',
+    '  outer1 = smin(outer1, lip1, 0.025);',
+    '  float cav1 = sdCappedCone(p - vec3(0.0, baseY + h1 + 0.055, 0.0), h1 + 0.02, 0.225, 0.322) - 0.016;',
+    '',
+    '  // Stage 2: Handled Bucket (3x volume)',
+    '  float h2 = 0.54;',
+    '  vec3 p2 = p - vec3(0.0, baseY + h2, 0.0);',
+    '  float outer2 = sdCappedCone(p2, h2, 0.42, 0.58) - 0.028;',
+    '  float rim2 = sdTorus(p - vec3(0.0, baseY + h2 * 2.0, 0.0), vec2(0.585, 0.034));',
+    '  float rib2 = sdTorus(p - vec3(0.0, baseY + h2 * 1.32, 0.0), vec2(0.515, 0.018));',
+    '  float lugL = sdRoundBox(p - vec3(-0.60, baseY + h2 * 1.94, 0.0), vec3(0.035, 0.055, 0.045), 0.015);',
+    '  float lugR = sdRoundBox(p - vec3( 0.60, baseY + h2 * 1.94, 0.0), vec3(0.035, 0.055, 0.045), 0.015);',
+    '  outer2 = smin(outer2, rim2, 0.03);',
+    '  outer2 = smin(outer2, rib2, 0.02);',
+    '  outer2 = smin(outer2, min(lugL, lugR), 0.025);',
+    '  float cav2 = sdCappedCone(p - vec3(0.0, baseY + h2 + 0.055, 0.0), h2 + 0.03, 0.375, 0.538) - 0.018;',
+    '',
+    '  // Stage 3: Large Glass Aquarium Tank (8x volume)',
+    '  float h3 = 0.66;',
+    '  vec3 p3 = p - vec3(0.0, baseY + h3, 0.0);',
+    '  float outer3 = sdRoundBox(p3, vec3(0.88, h3 - 0.04, 0.66), 0.075);',
+    '  float topCollarOuter = sdRoundBox(p - vec3(0.0, baseY + h3 * 2.0 - 0.02, 0.0), vec3(0.915, 0.032, 0.695), 0.03);',
+    '  outer3 = smin(outer3, topCollarOuter, 0.025);',
+    '  float cav3 = sdRoundBox(p - vec3(0.0, baseY + h3 + 0.065, 0.0), vec3(0.815, h3 - 0.02, 0.595), 0.055);',
+    '',
+    '  float outer12 = mix(outer1, outer2, uMorph12);',
+    '  float outer = mix(outer12, outer3, uMorph23);',
+    '  float cav12 = mix(cav1, cav2, uMorph12);',
+    '  float cav = mix(cav12, cav3, uMorph23);',
+    '',
+    '  dShell = smax(outer, -cav, 0.018);',
+    '  dInnerCavity = cav + 0.008;',
+    '}',
+    '',
+    '// ---- Smooth-Blended (smin) Complete Liquid SDF ----',
+    'float sdfWater(vec3 p, float dInnerCavity) {',
+    '  float baseY = getBaseOffset() + 0.055;',
+    '  float vh = getVesselHeight();',
+    '  float rimY = getBaseOffset() + vh;',
+    '  float usableH = max(rimY - baseY, 0.2);',
+    '',
+    '  // 1. Contained Water Body + Meniscus + Surface-Tension Dome',
+    '  float clampedFill = clamp(uFillRatio, 0.0, 1.04);',
+    '  float levelY = baseY + usableH * min(clampedFill, 1.0);',
+    '  float rHoriz = length(p.xz);',
+    '  float maxR = mix(mix(0.34, 0.55, uMorph12), 0.86, uMorph23);',
+    '  float rNorm = clamp(rHoriz / max(maxR, 0.2), 0.0, 1.25);',
+    '',
+    '  // Ripple waves from pouring & interactive taps',
+    '  float waveAmp = 0.006 + 0.016 * uPourStrength + 0.018 * uRipplePulse + 0.010 * uWobbleAmp;',
+    '  float ripple = sin(rHoriz * 17.0 - uTime * 8.5) * cos(p.x * 6.0 + uTime * 4.0) * waveAmp;',
+    '',
+    '  // Capillary concave edge when low, plump convex surface-tension dome when >= 85% full',
+    '  float meniscus = (1.0 - smoothstep(0.75, 0.92, clampedFill)) * 0.018 * pow(clamp(rNorm, 0.0, 1.0), 3.0);',
+    '  float domeProfile = max(0.0, 1.0 - rNorm * rNorm);',
+    '  float dome = uDomeHeight * domeProfile * (1.0 + 0.08 * sin(uTime * 13.0));',
+    '',
+    '  float dWaterBody = 99.0;',
+    '  if (uFillRatio > 0.004) {',
+    '    float surfPlane = p.y - (levelY + ripple + meniscus + dome);',
+    '    float domeRadialBound = dInnerCavity;',
+    '    if (p.y > rimY - 0.04) {',
+    '      vec3 qRim = vec3(p.x, rimY - 0.05, p.z);',
+    '      float dummyShell;',
+    '      evalVesselShapes(qRim, dummyShell, domeRadialBound);',
+    '    }',
+    '    dWaterBody = smax(domeRadialBound, surfPlane, 0.028);',
+    '  }',
+    '',
+    '  float dLiquid = dWaterBody;',
+    '',
+    '  // 2. Ballistic Parabolic Pouring Stream + Smooth Droplets (smin fusion)',
+    '  if (uPourStrength > 0.01) {',
+    '    vec3 startP = uSpoutPos;',
+    '    float targetY = (uFillRatio > 0.01) ? (levelY + dome * 0.5) : (baseY + 0.05);',
+    '    vec3 endP = vec3(0.06, targetY, 0.0);',
+    '    float baseStreamR = (0.016 + 0.032 * uPourStrength) * smoothstep(0.0, 0.12, uPourStrength);',
+    '',
+    '    vec3 prevPt = startP;',
+    '    float dStream = 99.0;',
+    '    for (int i = 1; i <= 5; i++) {',
+    '      float t = float(i) / 5.0;',
+    '      vec3 curPt;',
+    '      curPt.xz = mix(startP.xz, endP.xz, t);',
+    '      curPt.y = mix(startP.y, endP.y, t * t) + (1.0 - t) * t * 0.24;',
+    '      float pinch = 1.0 + 0.16 * sin(t * 16.0 - uTime * 24.0);',
+    '      float segR = baseStreamR * mix(1.05, 0.78, t) * pinch;',
+    '      float seg = sdCapsule(p, prevPt, curPt, segR);',
+    '      dStream = (i == 1) ? seg : smin(dStream, seg, 0.045);',
+    '      prevPt = curPt;',
+    '    }',
+    '    dLiquid = smin(dLiquid, dStream, 0.13);',
+    '',
+    '    // 3. Falling & Splashing Droplets (3, 8, or 16 droplets fused via smin)',
+    '    for (int i = 0; i < 16; i++) {',
+    '      float fi = float(i);',
+    '      if (fi >= uDropletCount) break;',
+    '      float phase = fract(uTime * (1.35 + 0.06 * mod(fi, 4.0)) + fi / max(uDropletCount, 1.0));',
+    '      vec3 dp;',
+    '      if (phase < 0.76) {',
+    '        float tp = phase / 0.76;',
+    '        float ang = fi * 2.39996 + uTime * 3.0;',
+    '        float spread = (0.015 + 0.025 * uPourStrength) * sin(tp * 3.14159);',
+    '        dp.xz = mix(startP.xz, endP.xz, tp) + vec2(cos(ang), sin(ang)) * spread;',
+    '        dp.y = mix(startP.y, endP.y, tp * tp) + (1.0 - tp) * tp * 0.24;',
+    '      } else {',
+    '        float sp = (phase - 0.76) / 0.24;',
+    '        float ang = fi * 2.39996;',
+    '        float rad = (0.06 + 0.16 * uPourStrength) * sp;',
+    '        dp.xz = endP.xz + vec2(cos(ang), sin(ang)) * rad;',
+    '        dp.y = targetY + (0.10 + 0.16 * uPourStrength) * 4.0 * sp * (1.0 - sp);',
+    '      }',
+    '      float dropR = 0.018 + 0.015 * uPourStrength * (0.7 + 0.3 * sin(fi * 1.7));',
+    '      dLiquid = smin(dLiquid, sdSphere(p - dp, dropR), 0.085);',
+    '    }',
+    '  }',
+    '',
+    '  // 4. Overflow Cascade & Organic Table Puddle (STATE_OVERFLOW_DUCK_FAIL)',
+    '  if (uOverflowAmount > 0.005) {',
+    '    float ov = clamp(uOverflowAmount, 0.0, 1.0);',
+    '    vec3 pPuddle = p - vec3(0.14 * ov, 0.016, 0.22 * ov);',
+    '    float ang = atan(pPuddle.z, pPuddle.x);',
+    '    float lobes = 1.0 + 0.14 * sin(ang * 5.0 + 0.6) + 0.09 * cos(ang * 3.0 - 1.1);',
+    '    float dPuddle = (sdCappedCylinder(vec3(pPuddle.x / max(lobes, 0.65), pPuddle.y, pPuddle.z / max(lobes, 0.65)), 0.015, 0.65 + 0.95 * ov) - 0.014) * 0.80;',
+    '    dLiquid = smin(dLiquid, dPuddle, 0.14);',
+    '',
+    '    float cascadeFade = smoothstep(1.0, 0.25, ov) * smoothstep(0.0, 0.12, ov);',
+    '    if (cascadeFade > 0.02) {',
+    '      float rimRad = mix(mix(0.36, 0.58, uMorph12), 0.86, uMorph23);',
+    '      vec3 cascTop1 = vec3(0.24, rimY + 0.02, rimRad * 0.78);',
+    '      vec3 cascBot1 = vec3(0.34, 0.03, rimRad + 0.26);',
+    '      vec3 cascTop2 = vec3(-0.32, rimY + 0.01, rimRad * 0.74);',
+    '      vec3 cascBot2 = vec3(-0.44, 0.03, rimRad + 0.22);',
+    '      float c1 = sdCapsule(p, cascTop1, cascBot1, 0.045 * cascadeFade);',
+    '      float c2 = sdCapsule(p, cascTop2, cascBot2, 0.036 * cascadeFade);',
+    '      dLiquid = smin(dLiquid, min(c1, c2), 0.15);',
+    '    }',
+    '  }',
+    '',
+    '  return dLiquid;',
+    '}',
+    '',
+    'vec2 mapScene(vec3 p) {',
+    '  float dShell, dCav;',
+    '  evalVesselShapes(p, dShell, dCav);',
+    '  float dWat = sdfWater(p, dCav);',
+    '  if (dWat < dShell) {',
+    '    return vec2(dWat, 1.0);',
+    '  }',
+    '  return vec2(dShell, 2.0);',
+    '}',
+    '',
+    'float mapWaterOnly(vec3 p) {',
+    '  float dShell, dCav;',
+    '  evalVesselShapes(p, dShell, dCav);',
+    '  return sdfWater(p, dCav);',
+    '}',
+    '',
+    'float mapVesselOnly(vec3 p) {',
+    '  float dShell, dCav;',
+    '  evalVesselShapes(p, dShell, dCav);',
+    '  return dShell;',
+    '}',
+    '',
+    'vec3 calcNormalVessel(vec3 p) {',
+    '  const float h = 0.0025;',
+    '  const vec2 k = vec2(1.0, -1.0);',
+    '  return normalize(',
+    '    k.xyy * mapVesselOnly(p + k.xyy * h) +',
+    '    k.yyx * mapVesselOnly(p + k.yyx * h) +',
+    '    k.yxy * mapVesselOnly(p + k.yxy * h) +',
+    '    k.xxx * mapVesselOnly(p + k.xxx * h)',
+    '  );',
+    '}',
+    '',
+    'vec3 calcNormalWater(vec3 p) {',
+    '  const float h = 0.0028;',
+    '  const vec2 k = vec2(1.0, -1.0);',
+    '  vec3 n = normalize(',
+    '    k.xyy * mapWaterOnly(p + k.xyy * h) +',
+    '    k.yyx * mapWaterOnly(p + k.yyx * h) +',
+    '    k.yxy * mapWaterOnly(p + k.yxy * h) +',
+    '    k.xxx * mapWaterOnly(p + k.xxx * h)',
+    '  );',
+    '  vec2 uv = p.xz * 0.42 + vec2(uTime * 0.03, -uTime * 0.025);',
+    '  vec3 texS = texture2D(uWaterTex, uv).rgb;',
+    '  n = normalize(n + vec3(texS.r - 0.5, 0.0, texS.b - 0.5) * 0.10);',
+    '  return n;',
+    '}',
+    '',
+    'vec2 intersectAABB(vec3 ro, vec3 rd, vec3 bMin, vec3 bMax) {',
+    '  vec3 invDir = 1.0 / (rd + vec3(1e-6));',
+    '  vec3 t0 = (bMin - ro) * invDir;',
+    '  vec3 t1 = (bMax - ro) * invDir;',
+    '  vec3 tsmaller = min(t0, t1);',
+    '  vec3 tbigger = max(t0, t1);',
+    '  float tNear = max(max(tsmaller.x, tsmaller.y), tsmaller.z);',
+    '  float tFar = min(min(tbigger.x, tbigger.y), tbigger.z);',
+    '  return vec2(tNear, tFar);',
+    '}',
+    '',
+    'vec3 sampleEnvSky(vec3 dir) {',
+    '  float up = clamp(dir.y * 0.5 + 0.5, 0.0, 1.0);',
+    '  vec3 sky = mix(uTableTintCol, uSkyHorizonCol, smoothstep(0.15, 0.48, up));',
+    '  sky = mix(sky, uSkyTopCol, smoothstep(0.48, 0.95, up));',
+    '  float sunSpec = pow(max(dot(dir, uSunDir), 0.0), 48.0);',
+    '  float windowCard = smoothstep(0.62, 0.86, dot(dir, normalize(vec3(0.55, 0.65, -0.45))));',
+    '  return sky + vec3(1.0, 0.96, 0.88) * (sunSpec * 1.15 + windowCard * 0.28);',
+    '}',
+    '',
+    'void main() {',
+    '  vec3 ro = uCamPos;',
+    '  vec3 rd = normalize(vWorldPos - uCamPos);',
+    '',
+    '  vec2 boxHit = intersectAABB(ro, rd, uBoxMin, uBoxMax);',
+    '  if (boxHit.x > boxHit.y || boxHit.y < 0.0) {',
+    '    discard;',
+    '  }',
+    '',
+    '  float t = max(boxHit.x, 0.001);',
+    '  float tEnd = boxHit.y;',
+    '',
+    '  bool hitAny = false;',
+    '  float hitT = 0.0;',
+    '  float hitMat = 0.0;',
+    '',
+    '  for (int i = 0; i < 76; i++) {',
+    '    if (t > tEnd) break;',
+    '    vec3 pos = ro + rd * t;',
+    '    vec2 res = mapScene(pos);',
+    '    if (res.x < 0.0022) {',
+    '      hitAny = true;',
+    '      hitT = t;',
+    '      hitMat = res.y;',
+    '      break;',
+    '    }',
+    '    t += max(res.x * 0.78, 0.0028);',
+    '  }',
+    '',
+    '  if (!hitAny) {',
+    '    discard;',
+    '  }',
+    '',
+    '  vec3 hitPos = ro + rd * hitT;',
+    '  vec3 viewDir = -rd;',
+    '  vec3 finalCol = vec3(0.0);',
+    '  float finalAlpha = 0.0;',
+    '',
+    '  float enamelFactor = uMorph12 * (1.0 - uMorph23);',
+    '',
+    '  if (hitMat > 1.5) {',
+    '    vec3 nV = calcNormalVessel(hitPos);',
+    '    float ndv = max(dot(nV, viewDir), 0.0);',
+    '    float fresnelV = 0.06 + 0.94 * pow(1.0 - ndv, 4.2);',
+    '    vec3 reflV = sampleEnvSky(reflect(-viewDir, nV));',
+    '    vec3 halfSun = normalize(uSunDir + viewDir);',
+    '    float specV = pow(max(dot(nV, halfSun), 0.0), 96.0);',
+    '    float diffV = 0.35 + 0.65 * max(dot(nV, uSunDir), 0.0);',
+    '',
+    '    vec3 glassTint = vec3(0.84, 0.94, 0.97);',
+    '    vec3 vesselBase = mix(glassTint * 0.32 + reflV * 0.82, uBucketTintCol * diffV + reflV * 0.24, enamelFactor * 0.78);',
+    '    float vesselAlpha = mix(clamp(0.16 + fresnelV * 0.68 + specV * 0.65, 0.16, 0.92), 0.84, enamelFactor * 0.72);',
+    '',
+    '    vec3 refrDir = normalize(refract(rd, nV, 0.86));',
+    '    if (length(refrDir) < 0.1) refrDir = rd;',
+    '    float tw = hitT + 0.032;',
+    '    bool hitInnerWater = false;',
+    '    vec3 wPos = hitPos;',
+    '    for (int j = 0; j < 36; j++) {',
+    '      if (tw > tEnd) break;',
+    '      vec3 qp = hitPos + refrDir * (tw - hitT);',
+    '      float dw = mapWaterOnly(qp);',
+    '      if (dw < 0.004) {',
+    '        hitInnerWater = true;',
+    '        wPos = qp;',
+    '        break;',
+    '      }',
+    '      tw += max(dw * 0.82, 0.011);',
+    '    }',
+    '',
+    '    if (hitInnerWater) {',
+    '      vec3 nW = calcNormalWater(wPos);',
+    '      float fresW = 0.05 + 0.88 * pow(1.0 - max(dot(nW, viewDir), 0.0), 3.6);',
+    '      vec3 reflW = sampleEnvSky(reflect(-viewDir, nW));',
+    '      float specW = pow(max(dot(nW, halfSun), 0.0), 72.0);',
+    '      float depthFactor = clamp((getVesselHeight() - wPos.y) * 1.1 + 0.28, 0.0, 1.0);',
+    '      vec3 causticTex = texture2D(uWaterTex, wPos.xz * 0.75 + vec2(uTime * 0.05, uTime * 0.04)).rgb;',
+    '      vec3 waterCol = mix(uWaterShallowCol, uWaterDeepCol, depthFactor) + causticTex * 0.14;',
+    '      waterCol = mix(waterCol, reflW, fresW * 0.52) + vec3(1.0, 0.98, 0.92) * specW * 0.85;',
+    '      float waterVis = 1.0 - enamelFactor * 0.62;',
+    '      finalCol = mix(vesselBase, waterCol, 0.68 * waterVis) + vec3(1.0, 0.98, 0.94) * specV * 0.95;',
+    '      finalAlpha = clamp(max(vesselAlpha, 0.76 * waterVis + vesselAlpha * 0.5), 0.22, 0.96);',
+    '    } else {',
+    '      finalCol = vesselBase + vec3(1.0, 0.98, 0.94) * specV * 0.95;',
+    '      finalAlpha = vesselAlpha;',
+    '    }',
+    '  } else {',
+    '    vec3 nW = calcNormalWater(hitPos);',
+    '    float ndv = max(dot(nW, viewDir), 0.0);',
+    '    float fresW = 0.06 + 0.92 * pow(1.0 - ndv, 3.8);',
+    '    vec3 reflW = sampleEnvSky(reflect(-viewDir, nW));',
+    '    vec3 halfSun = normalize(uSunDir + viewDir);',
+    '    float specW = pow(max(dot(nW, halfSun), 0.0), 84.0);',
+    '',
+    '    float thickness = 0.16;',
+    '    vec3 probe = hitPos + rd * 0.18;',
+    '    if (mapWaterOnly(probe) < 0.0) thickness += 0.26;',
+    '    if (mapWaterOnly(hitPos + rd * 0.45) < 0.0) thickness += 0.34;',
+    '',
+    '    vec3 causticTex = texture2D(uWaterTex, hitPos.xz * 0.65 - vec2(uTime * 0.04, uTime * 0.06)).rgb;',
+    '    vec3 absorbCol = mix(uWaterShallowCol, uWaterDeepCol, clamp(thickness * 1.15, 0.0, 1.0));',
+    '    float domeGlow = clamp(uDomeHeight * 8.5, 0.0, 1.0) * smoothstep(0.4, 1.0, 1.0 - ndv);',
+    '    finalCol = absorbCol + causticTex * 0.16;',
+    '    finalCol = mix(finalCol, reflW, fresW * 0.56);',
+    '    finalCol += vec3(1.0, 0.98, 0.92) * specW * 1.05;',
+    '    finalCol += vec3(1.0, 0.88, 0.48) * domeGlow * 0.28;',
+    '    finalAlpha = clamp(0.64 + thickness * 0.32 + fresW * 0.28 + specW * 0.4, 0.62, 0.95);',
+    '  }',
+    '',
+    '  gl_FragColor = vec4(finalCol, finalAlpha);',
+    '}'
+  ].join('\n');
+
+  function createSdfRaymarchVolume(waterTex, palette) {
+    const uniforms = {
+      uCamPos: { value: new THREE.Vector3(0, 2.5, 5.2) },
+      uTime: { value: 0 },
+      uMorph12: { value: 0 },
+      uMorph23: { value: 0 },
+      uFillRatio: { value: 0 },
+      uDomeHeight: { value: 0 },
+      uElasticBulge: { value: 0 },
+      uWobbleAmp: { value: 0 },
+      uPourStrength: { value: 0 },
+      uDropletCount: { value: 0 },
+      uSpoutPos: { value: new THREE.Vector3(-0.78, 2.15, 0.0) },
+      uOverflowAmount: { value: 0 },
+      uRipplePulse: { value: 0 },
+      uSunDir: { value: new THREE.Vector3(0.55, 0.78, 0.32).normalize() },
+      uWaterShallowCol: { value: palette.waterShallow },
+      uWaterDeepCol: { value: palette.waterDeep },
+      uBucketTintCol: { value: palette.bucketEnamel },
+      uSkyTopCol: { value: palette.skyTop },
+      uSkyHorizonCol: { value: palette.skyHorizon },
+      uTableTintCol: { value: palette.tableBounce },
+      uWaterTex: { value: waterTex },
+      uBoxMin: { value: new THREE.Vector3(-1.15, 0.0, -1.05) },
+      uBoxMax: { value: new THREE.Vector3(1.15, 2.95, 1.05) }
+    };
+
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
+      uniforms: uniforms,
+      transparent: true,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.FrontSide
+    });
+
+    const geom = new THREE.BoxGeometry(3.8, 3.3, 3.6, 2, 2, 2);
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.position.set(0, 1.65, 0.05);
+    mesh.renderOrder = 10;
+    mesh.frustumCulled = false;
+
+    return {
+      mesh: mesh,
+      material: mat,
+      uniforms: uniforms
+    };
+  }
+
+  window.SdfRaymarch = {
+    createSdfRaymarchVolume: createSdfRaymarchVolume
+  };
+})();
+
+</script>
+  <script>
+/* ==========================================================================
+ * audio_sfx.js
+ * Procedural WebAudio synthesizer (zero external audio files, unlocked on first tap/drag)
+ * ========================================================================== */
+(function () {
+  'use strict';
+
+  let ctx = null;
+  let muted = false;
+  let pourNoiseNode = null;
+  let pourFilter = null;
+  let pourGain = null;
+  let lastDropletTime = 0;
+
+  function ensureAudio() {
+    if (muted) return null;
+    if (!ctx) {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      ctx = new AudioCtx();
+      setupPourStreamLoop();
+    }
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(function () {});
+    }
+    return ctx;
+  }
+
+  function setupPourStreamLoop() {
+    if (!ctx || pourGain) return;
+    const bufferSize = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      lastOut = (lastOut + 0.06 * white) / 1.06;
+      data[i] = lastOut * 2.4;
+    }
+
+    pourNoiseNode = ctx.createBufferSource();
+    pourNoiseNode.buffer = buffer;
+    pourNoiseNode.loop = true;
+
+    pourFilter = ctx.createBiquadFilter();
+    pourFilter.type = 'bandpass';
+    pourFilter.frequency.value = 650;
+    pourFilter.Q.value = 2.2;
+
+    pourGain = ctx.createGain();
+    pourGain.gain.value = 0.0;
+
+    pourNoiseNode.connect(pourFilter);
+    pourFilter.connect(pourGain);
+    pourGain.connect(ctx.destination);
+    pourNoiseNode.start(0);
+  }
+
+  function updatePourAudio(pourStrength, fillRatio, pourTier) {
+    if (!ctx || !pourGain) return;
+    const now = ctx.currentTime;
+    if (muted || pourStrength <= 0.01) {
+      pourGain.gain.setTargetAtTime(0.0, now, 0.04);
+      return;
+    }
+    // Pitch rises organically as the vessel fills up ("トクトクトク…")
+    const baseFreq = 480 + fillRatio * 560 + pourStrength * 240;
+    pourFilter.frequency.setTargetAtTime(baseFreq, now, 0.05);
+    pourGain.gain.setTargetAtTime(0.04 + pourStrength * 0.11, now, 0.04);
+
+    // Bubble droplet plinks scaled to 3 / 8 / 16 droplet tier
+    const interval = pourTier === 3 ? 0.065 : (pourTier === 2 ? 0.11 : 0.19);
+    if (now - lastDropletTime > interval) {
+      lastDropletTime = now;
+      playBubblePlink(fillRatio, pourStrength);
+    }
+  }
+
+  function playBubblePlink(fillRatio, strength) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'sine';
+    const f0 = 520 + fillRatio * 540 + Math.random() * 140;
+    osc.frequency.setValueAtTime(f0, now);
+    osc.frequency.exponentialRampToValueAtTime(f0 * 1.48, now + 0.055);
+    g.gain.setValueAtTime(0.02 + strength * 0.035, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.065);
+    osc.connect(g);
+    g.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  }
+
+  // Comical vessel growth pop ("むにゅ〜ん、ポンッ！")
+  function playStageGrowPop(newStage) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const base = newStage === 2 ? 330 : 440;
+    const notes = [base, base * 1.25, base * 1.5];
+    notes.forEach(function (freq, idx) {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'triangle';
+      const t0 = now + idx * 0.055;
+      osc.frequency.setValueAtTime(freq * 0.78, t0);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.12, t0 + 0.12);
+      g.gain.setValueAtTime(0.11, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.24);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.26);
+    });
+  }
+
+  // Cork stopper pop ("ポンッ！")
+  function playCorkPop() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(220, now);
+    osc.frequency.exponentialRampToValueAtTime(680, now + 0.045);
+    osc.frequency.exponentialRampToValueAtTime(340, now + 0.11);
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+    osc.connect(g);
+    g.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
+  // Full-bloom 8-flower sparkling arpeggio ("パァッ！")
+  function playFullBloomFanfare() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const freqs = [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.5, 1567.98, 2093.0];
+    freqs.forEach(function (f, i) {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sine';
+      const t0 = now + i * 0.075;
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.095, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.52);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.55);
+    });
+  }
+
+  // Early-stop modest small blossom chime
+  function playSmallFlowerChime(flowerCount) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const baseSet = [440, 554.37, 659.25, 880];
+    const count = Math.max(1, Math.min(4, flowerCount || 1));
+    for (let i = 0; i < count; i++) {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'triangle';
+      const t0 = now + i * 0.10;
+      osc.frequency.setValueAtTime(baseSet[i], t0);
+      g.gain.setValueAtTime(0.085, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.40);
+      osc.connect(g);
+      g.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.42);
+    }
+  }
+
+  // Comical overflow splash ("ザバーッ！") + rubber duck entrance squeak
+  function playOverflowSplash() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    const len = Math.floor(ac.sampleRate * 0.65);
+    const buf = ac.createBuffer(1, len, ac.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ac.sampleRate * 0.24));
+    }
+    const src = ac.createBufferSource();
+    src.buffer = buf;
+    const filt = ac.createBiquadFilter();
+    filt.type = 'lowpass';
+    filt.frequency.setValueAtTime(1400, now);
+    filt.frequency.exponentialRampToValueAtTime(320, now + 0.62);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.22, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.64);
+    src.connect(filt);
+    filt.connect(g);
+    g.connect(ac.destination);
+    src.start(now);
+
+    setTimeout(playDuckSqueak, 260);
+  }
+
+  // Rubber duck comical squeak ("キュッ♪")
+  function playDuckSqueak() {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const now = ac.currentTime;
+    [0, 0.13].forEach(function (offset, idx) {
+      const osc = ac.createOscillator();
+      const g = ac.createGain();
+      osc.type = 'sawtooth';
+      const filt = ac.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.value = 1350;
+      filt.Q.value = 4.0;
+      const t0 = now + offset;
+      const fStart = idx === 0 ? 740 : 860;
+      osc.frequency.setValueAtTime(fStart, t0);
+      osc.frequency.exponentialRampToValueAtTime(fStart * 1.32, t0 + 0.055);
+      osc.frequency.exponentialRampToValueAtTime(fStart * 0.88, t0 + 0.10);
+      g.gain.setValueAtTime(0.09, t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+      osc.connect(filt);
+      filt.connect(g);
+      g.connect(ac.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+    });
+  }
+
+  function playPetalRippleNote(idx) {
+    const ac = ensureAudio();
+    if (!ac) return;
+    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+    const f = pentatonic[(idx || 0) % pentatonic.length];
+    const now = ac.currentTime;
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f, now);
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.36);
+    osc.connect(g);
+    g.connect(ac.destination);
+    osc.start(now);
+    osc.stop(now + 0.38);
+  }
+
+  function toggleMute() {
+    muted = !muted;
+    if (muted && pourGain && ctx) {
+      pourGain.gain.setTargetAtTime(0.0, ctx.currentTime, 0.02);
+    } else if (!muted) {
+      ensureAudio();
+    }
+    return muted;
+  }
+
+  function isMuted() {
+    return muted;
+  }
+
+  window.GameAudio = {
+    ensureAudio: ensureAudio,
+    updatePourAudio: updatePourAudio,
+    playStageGrowPop: playStageGrowPop,
+    playCorkPop: playCorkPop,
+    playFullBloomFanfare: playFullBloomFanfare,
+    playSmallFlowerChime: playSmallFlowerChime,
+    playOverflowSplash: playOverflowSplash,
+    playDuckSqueak: playDuckSqueak,
+    playPetalRippleNote: playPetalRippleNote,
+    toggleMute: toggleMute,
+    isMuted: isMuted
+  };
+})();
+
+</script>
+  <script>
+/* ==========================================================================
+ * scene_world.js
+ * - RoomEnvironment + PMREMGenerator reflection environment
+ * - 2048x2048 PCFSoftShadowMap sun lighting + gradient SkyDome + FogExp2
+ * - Beveled / Lathe / High-segment (>=24) 3D Tabletop, Room, Pitcher, Cork,
+ *   3 Concentric Coaster Rings (1重->2重->3重), Bucket Wire Bail Handle,
+ *   Mini Cup Retry Totem, and Comical Yellow Rubber Duck (1羽)
+ * - InstancedMesh collections:
+ *     1) 36 Underwater Air Bubbles (最大36粒)
+ *     2) 24 Overflow Table Splash Droplets (24粒)
+ *     3) 64 Sculpted Lotus/Blossom Petals + 8 Centers + 8 Lily Pads (1/3/4/8輪)
+ *     4) 28 Smooth River Pebbles + 18 Botanical Houseplant Leaves
+ * - Every physical surface material assigned { map, bumpMap, roughnessMap }
+ * - Radial-gradient Contact Shadows (AO) under all grounded objects
+ * ========================================================================== */
+(function () {
+  'use strict';
+
+  const GM = window.GameMaterials;
+
+  // Offscreen RoomEnvironment scene for Three.js r128 PMREMGenerator
+  function buildRoomEnvironmentScene() {
+    const envScene = new THREE.Scene();
+    const boxGeom = new THREE.BoxGeometry(1, 1, 1);
+    const roomMat = new THREE.MeshBasicMaterial({
+      color: GM.oklchThreeColor(0.44, 0.04, 72),
+      side: THREE.BackSide
+    });
+    const room = new THREE.Mesh(boxGeom, roomMat);
+    room.scale.set(28, 18, 28);
+    room.position.set(0, 6, 0);
+    envScene.add(room);
+
+    function addAreaPanel(x, y, z, sx, sy, sz, col, intensity) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: col.clone().multiplyScalar(intensity)
+      });
+      const m = new THREE.Mesh(boxGeom, mat);
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      envScene.add(m);
+    }
+
+    addAreaPanel(8.5, 8.5, -5.5, 0.4, 7.0, 8.0, GM.oklchThreeColor(0.95, 0.06, 84), 2.6);
+    addAreaPanel(-9.5, 7.5, 4.0, 0.4, 5.5, 6.5, GM.oklchThreeColor(0.76, 0.10, 232), 1.6);
+    addAreaPanel(0.0, 14.2, 0.0, 9.0, 0.3, 9.0, GM.oklchThreeColor(0.88, 0.07, 225), 1.7);
+    addAreaPanel(0.0, -2.5, 0.0, 12.0, 0.3, 12.0, GM.oklchThreeColor(0.58, 0.09, 62), 1.1);
+    return envScene;
+  }
+
+  function createBeveledBlockGeometry(w, d, thickness, cornerR, bevelSize) {
+    const hw = w * 0.5 - cornerR;
+    const hd = d * 0.5 - cornerR;
+    const shape = new THREE.Shape();
+    shape.moveTo(-hw, -hd - cornerR);
+    shape.lineTo(hw, -hd - cornerR);
+    shape.absarc(hw, -hd, cornerR, -Math.PI * 0.5, 0, false);
+    shape.lineTo(hw + cornerR, hd);
+    shape.absarc(hw, hd, cornerR, 0, Math.PI * 0.5, false);
+    shape.lineTo(-hw, hd + cornerR);
+    shape.absarc(-hw, hd, cornerR, Math.PI * 0.5, Math.PI, false);
+    shape.lineTo(-hw - cornerR, -hd);
+    shape.absarc(-hw, -hd, cornerR, Math.PI, Math.PI * 1.5, false);
+
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth: Math.max(0.01, thickness - bevelSize * 2),
+      bevelEnabled: true,
+      bevelSegments: 8,
+      steps: 1,
+      bevelSize: bevelSize,
+      bevelThickness: bevelSize,
+      curveSegments: 24
+    });
+    geom.rotateX(Math.PI * 0.5);
+    geom.computeVertexNormals();
+    return geom;
+  }
+
+  function makePbrMaterial(texSet, params) {
+    return new THREE.MeshStandardMaterial(Object.assign({
+      map: texSet.map,
+      bumpMap: texSet.bumpMap,
+      roughnessMap: texSet.roughnessMap,
+      bumpScale: 0.018,
+      roughness: 0.55,
+      metalness: 0.04
+    }, params || {}));
+  }
+
+  function createWorld(renderer, scene) {
+    // 1. PMREMGenerator + RoomEnvironment reflections
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    if (pmrem.compileEquirectangularShader) pmrem.compileEquirectangularShader();
+    const roomEnvScene = buildRoomEnvironmentScene();
+    const envRT = pmrem.fromScene(roomEnvScene, 0.04);
+    scene.environment = envRT.texture;
+    if (pmrem.dispose) pmrem.dispose();
+
+    // 2. OKLCH Palette
+    const palette = {
+      skyTop: GM.oklchThreeColor(0.54, 0.125, 244),
+      skyMid: GM.oklchThreeColor(0.70, 0.088, 224),
+      skyHorizon: GM.oklchThreeColor(0.80, 0.072, 82),
+      fogColor: GM.oklchThreeColor(0.73, 0.058, 76),
+      waterShallow: GM.oklchThreeColor(0.71, 0.145, 214),
+      waterDeep: GM.oklchThreeColor(0.41, 0.135, 232),
+      bucketEnamel: GM.oklchThreeColor(0.64, 0.155, 42),
+      tableBounce: GM.oklchThreeColor(0.46, 0.095, 58)
+    };
+
+    scene.fog = new THREE.FogExp2(palette.fogColor.getHex(), 0.022);
+
+    // 3. Gradient SkyDome
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        uTop: { value: palette.skyTop },
+        uMid: { value: palette.skyMid },
+        uHoriz: { value: palette.skyHorizon },
+        uGround: { value: GM.oklchThreeColor(0.36, 0.065, 56) },
+        uSunDir: { value: new THREE.Vector3(0.55, 0.78, -0.32).normalize() }
+      },
+      vertexShader: [
+        'varying vec3 vDir;',
+        'void main() {',
+        '  vDir = normalize(position);',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'precision highp float;',
+        'varying vec3 vDir;',
+        'uniform vec3 uTop;',
+        'uniform vec3 uMid;',
+        'uniform vec3 uHoriz;',
+        'uniform vec3 uGround;',
+        'uniform vec3 uSunDir;',
+        'void main() {',
+        '  float h = vDir.y;',
+        '  vec3 col = mix(uGround, uHoriz, smoothstep(-0.18, 0.04, h));',
+        '  col = mix(col, uMid, smoothstep(0.04, 0.36, h));',
+        '  col = mix(col, uTop, smoothstep(0.36, 0.88, h));',
+        '  float sunGlow = pow(max(dot(normalize(vDir), uSunDir), 0.0), 24.0);',
+        '  col += vec3(1.0, 0.92, 0.72) * sunGlow * 0.35;',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}'
+      ].join('\n')
+    });
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(46, 32, 24), skyMat);
+    scene.add(skyDome);
+
+    // 4. Lighting: 2048 PCFSoftShadowMap Sun + Hemisphere + Warm Fill
+    const hemiLight = new THREE.HemisphereLight(
+      GM.oklchThreeColor(0.84, 0.065, 226),
+      GM.oklchThreeColor(0.42, 0.08, 58),
+      0.68
+    );
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(GM.oklchThreeColor(0.95, 0.045, 84), 1.45);
+    sunLight.position.set(5.2, 7.8, 3.6);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 1.0;
+    sunLight.shadow.camera.far = 22.0;
+    sunLight.shadow.camera.left = -4.6;
+    sunLight.shadow.camera.right = 4.6;
+    sunLight.shadow.camera.top = 4.6;
+    sunLight.shadow.camera.bottom = -4.6;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.02;
+    scene.add(sunLight);
+
+    const rimFillLight = new THREE.DirectionalLight(GM.oklchThreeColor(0.78, 0.09, 225), 0.42);
+    rimFillLight.position.set(-4.5, 3.8, -3.5);
+    scene.add(rimFillLight);
+
+    // 5. Generate 8 Distinct Procedural Texture Families (1024x1024 Ground/Table & 512x512 Props)
+    const texSets = {
+      woodGrain1024: GM.createWoodTextureSet(1024, 1024, { baseL: 0.54, baseC: 0.10, baseH: 62, planks: 6 }),
+      stoneTileFloor1024: GM.createStoneTileFloorTextureSet(1024, 1024),
+      brickWall512: GM.createBrickPlasterTextureSet(512, 512),
+      wovenLinen512: GM.createWovenFabricTextureSet(512, 512, 156),
+      brushedMetal512: GM.createBrushedMetalTextureSet(512, 512, { baseL: 0.78, baseC: 0.04, baseH: 82 }),
+      glazedCeramic512: GM.createGlazedCeramicTextureSet(512, 512, { baseL: 0.68, baseC: 0.06, baseH: 230 }),
+      botanicalLeaf512: GM.createOrganicBotanicalTextureSet(512, 512, { baseL: 0.68, baseC: 0.06, baseH: 120, veins: 0.75 }),
+      corkOrganic512: GM.createOrganicBotanicalTextureSet(512, 512, { baseL: 0.64, baseC: 0.105, baseH: 68, veins: 0.12, baseRough: 0.78 }),
+      waterSurface512: GM.createWaterSurfaceTextureSet(512, 512)
+    };
+
+    // 6. All 21 PBR Materials (every surface material has map, bumpMap, roughnessMap + OKLCH tint)
+    const mats = {
+      tableOak: makePbrMaterial(texSets.woodGrain1024, {
+        color: GM.oklchThreeColor(0.78, 0.055, 62),
+        roughness: 0.52, metalness: 0.03, bumpScale: 0.022
+      }),
+      darkWalnut: makePbrMaterial(texSets.woodGrain1024, {
+        color: GM.oklchThreeColor(0.52, 0.065, 50),
+        roughness: 0.58, metalness: 0.03, bumpScale: 0.020
+      }),
+      coasterMaple: makePbrMaterial(texSets.woodGrain1024, {
+        color: GM.oklchThreeColor(0.88, 0.065, 76),
+        roughness: 0.46, metalness: 0.04, bumpScale: 0.018
+      }),
+      floorTile: makePbrMaterial(texSets.stoneTileFloor1024, {
+        roughness: 0.72, metalness: 0.02, bumpScale: 0.030
+      }),
+      pebbleStone: makePbrMaterial(texSets.stoneTileFloor1024, {
+        color: GM.oklchThreeColor(0.76, 0.028, 78),
+        roughness: 0.54, metalness: 0.03, bumpScale: 0.018
+      }),
+      brickWall: makePbrMaterial(texSets.brickWall512, {
+        roughness: 0.84, metalness: 0.01, bumpScale: 0.035
+      }),
+      linenRunner: makePbrMaterial(texSets.wovenLinen512, {
+        roughness: 0.90, metalness: 0.00, bumpScale: 0.024
+      }),
+      bookCover: makePbrMaterial(texSets.wovenLinen512, {
+        color: GM.oklchThreeColor(0.64, 0.14, 24),
+        roughness: 0.82, metalness: 0.02, bumpScale: 0.018
+      }),
+      brassMetal: makePbrMaterial(texSets.brushedMetal512, {
+        color: GM.oklchThreeColor(0.78, 0.125, 82),
+        roughness: 0.24, metalness: 0.88, bumpScale: 0.010
+      }),
+      steelMetal: makePbrMaterial(texSets.brushedMetal512, {
+        color: GM.oklchThreeColor(0.82, 0.022, 235),
+        roughness: 0.22, metalness: 0.90, bumpScale: 0.010
+      }),
+      duckEyeMetal: makePbrMaterial(texSets.brushedMetal512, {
+        color: GM.oklchThreeColor(0.22, 0.02, 240),
+        roughness: 0.12, metalness: 0.65, bumpScale: 0.004
+      }),
+      pitcherCeramic: makePbrMaterial(texSets.glazedCeramic512, {
+        color: GM.oklchThreeColor(0.62, 0.138, 232),
+        roughness: 0.16, metalness: 0.06, bumpScale: 0.012
+      }),
+      saucerCeramic: makePbrMaterial(texSets.glazedCeramic512, {
+        color: GM.oklchThreeColor(0.86, 0.045, 82),
+        roughness: 0.18, metalness: 0.05, bumpScale: 0.010
+      }),
+      planterTerracotta: makePbrMaterial(texSets.glazedCeramic512, {
+        color: GM.oklchThreeColor(0.62, 0.135, 44),
+        roughness: 0.64, metalness: 0.02, bumpScale: 0.024
+      }),
+      corkBark: makePbrMaterial(texSets.corkOrganic512, {
+        roughness: 0.86, metalness: 0.00, bumpScale: 0.030
+      }),
+      foliageLeaf: makePbrMaterial(texSets.botanicalLeaf512, {
+        color: GM.oklchThreeColor(0.58, 0.14, 146),
+        roughness: 0.42, metalness: 0.02, bumpScale: 0.016, side: THREE.DoubleSide
+      }),
+      flowerPetal: makePbrMaterial(texSets.botanicalLeaf512, {
+        color: new THREE.Color(0xffffff),
+        roughness: 0.30, metalness: 0.03, bumpScale: 0.014, side: THREE.DoubleSide
+      }),
+      flowerCenter: makePbrMaterial(texSets.botanicalLeaf512, {
+        color: GM.oklchThreeColor(0.82, 0.168, 84),
+        roughness: 0.34, metalness: 0.08, bumpScale: 0.018
+      }),
+      duckYellow: makePbrMaterial(texSets.corkOrganic512, {
+        color: GM.oklchThreeColor(0.86, 0.165, 88),
+        roughness: 0.24, metalness: 0.04, bumpScale: 0.006
+      }),
+      duckOrange: makePbrMaterial(texSets.corkOrganic512, {
+        color: GM.oklchThreeColor(0.66, 0.185, 38),
+        roughness: 0.26, metalness: 0.04, bumpScale: 0.006
+      }),
+      waterDroplet: makePbrMaterial(texSets.waterSurface512, {
+        roughness: 0.08, metalness: 0.10, bumpScale: 0.008,
+        transparent: true, opacity: 0.78
+      })
+    };
+
+    const aoTex = GM.createContactShadowTexture();
+    const aoMat = new THREE.MeshBasicMaterial({
+      map: aoTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.85,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1
+    });
+
+    function addContactShadow(parent, x, y, z, rx, rz, opacity) {
+      const m = aoMat.clone();
+      if (opacity !== undefined) m.opacity = opacity;
+      const g = new THREE.CircleGeometry(1.0, 32);
+      g.rotateX(-Math.PI * 0.5);
+      const disc = new THREE.Mesh(g, m);
+      disc.position.set(x, y, z);
+      disc.scale.set(rx, 1, rz);
+      disc.renderOrder = 2;
+      parent.add(disc);
+      return disc;
+    }
+
+    // 7. ROOM, DISTANT HILLS, FLOOR & BEVELED OAK TABLE
+    const envGroup = new THREE.Group();
+    scene.add(envGroup);
+
+    const floorMesh = new THREE.Mesh(new THREE.CylinderGeometry(16, 16, 0.2, 48), mats.floorTile);
+    floorMesh.position.set(0, -2.35, 0);
+    floorMesh.receiveShadow = true;
+    envGroup.add(floorMesh);
+
+    [
+      [-9.5, -2.6, -15.5, 6.2],
+      [2.5, -2.3, -17.5, 7.8],
+      [12.0, -2.8, -14.8, 5.6]
+    ].forEach(function (h) {
+      const hill = new THREE.Mesh(new THREE.SphereGeometry(h[3], 32, 24), mats.foliageLeaf);
+      hill.position.set(h[0], h[1], h[2]);
+      hill.scale.set(1.5, 0.58, 1.0);
+      envGroup.add(hill);
+    });
+
+    const wallLeft = new THREE.Mesh(createBeveledBlockGeometry(5.6, 0.45, 7.2, 0.08, 0.03), mats.brickWall);
+    wallLeft.position.set(-5.6, 2.65, -5.6);
+    wallLeft.receiveShadow = true;
+    envGroup.add(wallLeft);
+
+    const wallRight = new THREE.Mesh(createBeveledBlockGeometry(5.6, 0.45, 7.2, 0.08, 0.03), mats.brickWall);
+    wallRight.position.set(5.6, 2.65, -5.6);
+    wallRight.receiveShadow = true;
+    envGroup.add(wallRight);
+
+    const wallLow = new THREE.Mesh(createBeveledBlockGeometry(6.0, 0.48, 2.3, 0.06, 0.03), mats.brickWall);
+    wallLow.position.set(0, -1.1, -5.6);
+    wallLow.receiveShadow = true;
+    envGroup.add(wallLow);
+
+    const windowSill = new THREE.Mesh(createBeveledBlockGeometry(6.2, 0.72, 0.16, 0.06, 0.025), mats.darkWalnut);
+    windowSill.position.set(0, 0.12, -5.55);
+    windowSill.castShadow = true;
+    windowSill.receiveShadow = true;
+    envGroup.add(windowSill);
+
+    const tableTopGeom = createBeveledBlockGeometry(5.6, 3.8, 0.20, 0.34, 0.035);
+    tableTopGeom.computeBoundingBox();
+    const tableTop = new THREE.Mesh(tableTopGeom, mats.tableOak);
+    tableTop.position.set(0, -tableTopGeom.boundingBox.max.y, 0.1);
+    tableTop.receiveShadow = true;
+    tableTop.castShadow = true;
+    envGroup.add(tableTop);
+
+    const runnerGeom = createBeveledBlockGeometry(1.72, 3.86, 0.022, 0.12, 0.008);
+    runnerGeom.computeBoundingBox();
+    const runnerMesh = new THREE.Mesh(runnerGeom, mats.linenRunner);
+    runnerMesh.position.set(0, -runnerGeom.boundingBox.min.y * 0.15 + 0.006, 0.1);
+    runnerMesh.receiveShadow = true;
+    envGroup.add(runnerMesh);
+
+    const legPts = [];
+    for (let i = 0; i <= 18; i++) {
+      const t = i / 18;
+      const y = -2.25 + t * 2.08;
+      const r = 0.10 + 0.05 * Math.sin(t * Math.PI * 3) + 0.04 * t;
+      legPts.push(new THREE.Vector2(r, y));
+    }
+    const legGeom = new THREE.LatheGeometry(legPts, 32);
+    [
+      [-2.15, -1.35],
+      [2.15, -1.35],
+      [-2.15, 1.55],
+      [2.15, 1.55]
+    ].forEach(function (xz) {
+      const leg = new THREE.Mesh(legGeom, mats.darkWalnut);
+      leg.position.set(xz[0], 0, xz[1]);
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      envGroup.add(leg);
+      addContactShadow(envGroup, xz[0], -2.245, xz[1], 0.42, 0.42, 0.72);
+    });
+
+    // 8. 3 CONCENTRIC WOODEN COASTER RINGS (1重->2重->3重)
+    const coasterGroup = new THREE.Group();
+    scene.add(coasterGroup);
+
+    function makeCoasterRing(innerR, outerR, height, mat) {
+      const pts = [
+        new THREE.Vector2(Math.max(0.001, innerR), 0.0),
+        new THREE.Vector2(outerR - 0.02, 0.0),
+        new THREE.Vector2(outerR, height * 0.45),
+        new THREE.Vector2(outerR - 0.025, height),
+        new THREE.Vector2(Math.max(0.001, innerR + 0.015), height),
+        new THREE.Vector2(Math.max(0.001, innerR), height * 0.5)
+      ];
+      const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 48), mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      return m;
+    }
+
+    const coasterRing1 = makeCoasterRing(0.0, 0.42, 0.044, mats.coasterMaple);
+    const coasterRing2 = makeCoasterRing(0.435, 0.68, 0.040, mats.tableOak);
+    const coasterRing3 = makeCoasterRing(0.695, 1.05, 0.036, mats.darkWalnut);
+    coasterRing2.visible = false;
+    coasterRing3.visible = false;
+    coasterGroup.add(coasterRing1, coasterRing2, coasterRing3);
+
+    const vesselContactShadow = addContactShadow(scene, 0, 0.009, 0, 0.56, 0.56, 0.82);
+
+    const bailCurvePoints = [];
+    for (let i = 0; i <= 24; i++) {
+      const ang = (i / 24) * Math.PI;
+      bailCurvePoints.push(new THREE.Vector3(Math.cos(ang) * 0.61, -Math.sin(ang) * 0.48, 0.16 * Math.sin(ang)));
+    }
+    const bucketBailHandle = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bailCurvePoints), 32, 0.020, 24, false),
+      mats.steelMetal
+    );
+    bucketBailHandle.position.set(0, 1.08, 0);
+    bucketBailHandle.castShadow = true;
+    bucketBailHandle.visible = false;
+    bucketBailHandle.renderOrder = 16;
+    scene.add(bucketBailHandle);
+
+    // 9. SDF RAYMARCHING VOLUME
+    const sdfVolume = window.SdfRaymarch.createSdfRaymarchVolume(texSets.waterSurface512.map, palette);
+    scene.add(sdfVolume.mesh);
+
+    // 10. GLAZED CERAMIC WATER PITCHER + SPOUT + CORK STOPPER
+    const standPts = [
+      new THREE.Vector2(0.001, 0.0),
+      new THREE.Vector2(0.46, 0.0),
+      new THREE.Vector2(0.48, 0.04),
+      new THREE.Vector2(0.42, 0.08),
+      new THREE.Vector2(0.001, 0.08)
+    ];
+    const pitcherStand = new THREE.Mesh(new THREE.LatheGeometry(standPts, 36), mats.darkWalnut);
+    pitcherStand.position.set(-1.62, 0.008, -0.15);
+    pitcherStand.castShadow = true;
+    pitcherStand.receiveShadow = true;
+    scene.add(pitcherStand);
+    addContactShadow(scene, -1.62, 0.009, -0.15, 0.56, 0.56, 0.78);
+
+    const pitcherGroup = new THREE.Group();
+    pitcherGroup.position.set(-1.24, 1.78, 0.0);
+    scene.add(pitcherGroup);
+
+    const potPts = [
+      new THREE.Vector2(0.001, -0.44),
+      new THREE.Vector2(0.24, -0.44),
+      new THREE.Vector2(0.32, -0.34),
+      new THREE.Vector2(0.37, -0.14),
+      new THREE.Vector2(0.33, 0.08),
+      new THREE.Vector2(0.23, 0.24),
+      new THREE.Vector2(0.27, 0.38),
+      new THREE.Vector2(0.24, 0.40),
+      new THREE.Vector2(0.19, 0.24),
+      new THREE.Vector2(0.27, 0.04),
+      new THREE.Vector2(0.22, -0.36),
+      new THREE.Vector2(0.001, -0.36)
+    ];
+    const pitcherBody = new THREE.Mesh(new THREE.LatheGeometry(potPts, 40), mats.pitcherCeramic);
+    pitcherBody.castShadow = true;
+    pitcherBody.receiveShadow = true;
+    pitcherBody.renderOrder = 18;
+    pitcherGroup.add(pitcherBody);
+
+    const collarTorus = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.022, 24, 36), mats.brassMetal);
+    collarTorus.rotation.x = Math.PI * 0.5;
+    collarTorus.position.y = 0.23;
+    collarTorus.castShadow = true;
+    collarTorus.renderOrder = 18;
+    pitcherGroup.add(collarTorus);
+
+    const spoutCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.18, 0.20, 0),
+      new THREE.Vector3(0.31, 0.31, 0),
+      new THREE.Vector3(0.44, 0.40, 0)
+    ]);
+    const spoutMesh = new THREE.Mesh(new THREE.TubeGeometry(spoutCurve, 24, 0.062, 24, false), mats.pitcherCeramic);
+    spoutMesh.castShadow = true;
+    spoutMesh.renderOrder = 18;
+    pitcherGroup.add(spoutMesh);
+
+    const spoutLipRing = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.014, 24, 28), mats.brassMetal);
+    spoutLipRing.position.set(0.44, 0.40, 0);
+    spoutLipRing.rotation.y = Math.PI * 0.5;
+    spoutLipRing.rotation.x = -0.55;
+    spoutLipRing.renderOrder = 18;
+    pitcherGroup.add(spoutLipRing);
+
+    const spoutTipAnchor = new THREE.Object3D();
+    spoutTipAnchor.position.set(0.46, 0.39, 0.0);
+    pitcherGroup.add(spoutTipAnchor);
+
+    const handleCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.22, 0.24, 0),
+      new THREE.Vector3(-0.50, 0.22, 0),
+      new THREE.Vector3(-0.54, -0.06, 0),
+      new THREE.Vector3(-0.32, -0.24, 0)
+    ]);
+    const handleMesh = new THREE.Mesh(new THREE.TubeGeometry(handleCurve, 32, 0.040, 24, false), mats.brassMetal);
+    handleMesh.castShadow = true;
+    handleMesh.renderOrder = 18;
+    pitcherGroup.add(handleMesh);
+
+    const saucerPts = [
+      new THREE.Vector2(0.001, 0.0),
+      new THREE.Vector2(0.24, 0.0),
+      new THREE.Vector2(0.32, 0.045),
+      new THREE.Vector2(0.34, 0.075),
+      new THREE.Vector2(0.30, 0.078),
+      new THREE.Vector2(0.21, 0.032),
+      new THREE.Vector2(0.001, 0.032)
+    ];
+    const corkSaucer = new THREE.Mesh(new THREE.LatheGeometry(saucerPts, 36), mats.saucerCeramic);
+    corkSaucer.position.set(1.42, 0.008, 0.68);
+    corkSaucer.castShadow = true;
+    corkSaucer.receiveShadow = true;
+    scene.add(corkSaucer);
+    addContactShadow(scene, 1.42, 0.009, 0.68, 0.40, 0.40, 0.76);
+
+    const corkReadyRing = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.018, 24, 36), mats.brassMetal);
+    corkReadyRing.rotation.x = Math.PI * 0.5;
+    corkReadyRing.position.set(1.42, 0.03, 0.68);
+    corkReadyRing.visible = false;
+    scene.add(corkReadyRing);
+
+    function buildCorkMeshGroup() {
+      const grp = new THREE.Group();
+      const corkPts = [
+        new THREE.Vector2(0.001, 0.0),
+        new THREE.Vector2(0.105, 0.0),
+        new THREE.Vector2(0.138, 0.22),
+        new THREE.Vector2(0.001, 0.22)
+      ];
+      const corkBody = new THREE.Mesh(new THREE.LatheGeometry(corkPts, 32), mats.corkBark);
+      corkBody.castShadow = true;
+      grp.add(corkBody);
+
+      const knobCap = new THREE.Mesh(new THREE.SphereGeometry(0.085, 28, 24), mats.brassMetal);
+      knobCap.position.y = 0.26;
+      knobCap.scale.set(1.2, 0.75, 1.2);
+      knobCap.castShadow = true;
+      grp.add(knobCap);
+      return grp;
+    }
+
+    const saucerCorkGroup = buildCorkMeshGroup();
+    saucerCorkGroup.position.set(1.42, 0.045, 0.68);
+    scene.add(saucerCorkGroup);
+
+    const lockedCorkGroup = buildCorkMeshGroup();
+    lockedCorkGroup.scale.set(0.58, 0.58, 0.58);
+    lockedCorkGroup.position.set(0.42, 0.38, 0.0);
+    lockedCorkGroup.rotation.z = -1.02;
+    lockedCorkGroup.visible = false;
+    lockedCorkGroup.renderOrder = 19;
+    pitcherGroup.add(lockedCorkGroup);
+
+    // 11. MINI CUP RETRY TOTEM
+    const retryTotemGroup = new THREE.Group();
+    retryTotemGroup.position.set(-1.72, 0.01, 1.12);
+    scene.add(retryTotemGroup);
+    addContactShadow(scene, -1.72, 0.009, 1.12, 0.30, 0.30, 0.70);
+
+    retryTotemGroup.add(makeCoasterRing(0.0, 0.23, 0.032, mats.coasterMaple));
+    const miniCupPts = [
+      new THREE.Vector2(0.001, 0.032),
+      new THREE.Vector2(0.11, 0.032),
+      new THREE.Vector2(0.15, 0.28),
+      new THREE.Vector2(0.132, 0.28),
+      new THREE.Vector2(0.095, 0.055),
+      new THREE.Vector2(0.001, 0.055)
+    ];
+    const miniCupMesh = new THREE.Mesh(new THREE.LatheGeometry(miniCupPts, 32), mats.saucerCeramic);
+    miniCupMesh.castShadow = true;
+    retryTotemGroup.add(miniCupMesh);
+
+    // 12. BACKGROUND PROPS + INSTANCED PEBBLES (28) & LEAVES (18)
+    const potPlantPts = [
+      new THREE.Vector2(0.001, 0.0),
+      new THREE.Vector2(0.22, 0.0),
+      new THREE.Vector2(0.31, 0.42),
+      new THREE.Vector2(0.34, 0.47),
+      new THREE.Vector2(0.29, 0.47),
+      new THREE.Vector2(0.20, 0.05),
+      new THREE.Vector2(0.001, 0.05)
+    ];
+    const planterMesh = new THREE.Mesh(new THREE.LatheGeometry(potPlantPts, 32), mats.planterTerracotta);
+    planterMesh.position.set(1.88, 0.008, -1.08);
+    planterMesh.castShadow = true;
+    planterMesh.receiveShadow = true;
+    scene.add(planterMesh);
+    addContactShadow(scene, 1.88, 0.009, -1.08, 0.38, 0.38, 0.78);
+
+    const soilDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.06, 28), mats.darkWalnut);
+    soilDisc.position.set(1.88, 0.40, -1.08);
+    scene.add(soilDisc);
+
+    const leafShape = new THREE.Shape();
+    leafShape.moveTo(0, 0);
+    leafShape.quadraticCurveTo(0.11, 0.14, 0.09, 0.34);
+    leafShape.quadraticCurveTo(0, 0.46, 0, 0.50);
+    leafShape.quadraticCurveTo(0, 0.46, -0.09, 0.34);
+    leafShape.quadraticCurveTo(-0.11, 0.14, 0, 0);
+    const leafGeom = new THREE.ExtrudeGeometry(leafShape, {
+      depth: 0.008, bevelEnabled: true, bevelSegments: 4,
+      bevelSize: 0.006, bevelThickness: 0.006, curveSegments: 20
+    });
+    const leavesInstanced = new THREE.InstancedMesh(leafGeom, mats.foliageLeaf, 18);
+    leavesInstanced.castShadow = true;
+    const dummy = new THREE.Object3D();
+    for (let i = 0; i < 18; i++) {
+      const tier = Math.floor(i / 6);
+      const ang = (i % 6) * (Math.PI / 3) + tier * 0.38;
+      dummy.position.set(1.88 + Math.cos(ang) * 0.06, 0.43 + tier * 0.06, -1.08 + Math.sin(ang) * 0.06);
+      dummy.rotation.set(0, -ang + Math.PI * 0.5, 0);
+      dummy.rotateX(0.45 + tier * 0.26);
+      const sc = 0.85 + (2 - tier) * 0.22;
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      leavesInstanced.setMatrixAt(i, dummy.matrix);
+    }
+    leavesInstanced.instanceMatrix.needsUpdate = true;
+    scene.add(leavesInstanced);
+
+    const pebblesInstanced = new THREE.InstancedMesh(new THREE.SphereGeometry(0.042, 24, 24), mats.pebbleStone, 28);
+    pebblesInstanced.castShadow = true;
+    pebblesInstanced.receiveShadow = true;
+    for (let i = 0; i < 28; i++) {
+      if (i < 14) {
+        const ang = (i / 14) * Math.PI * 2;
+        const rad = 0.12 + (i % 3) * 0.045;
+        dummy.position.set(1.88 + Math.cos(ang) * rad, 0.43, -1.08 + Math.sin(ang) * rad);
+      } else if (i < 20) {
+        const ang = ((i - 14) / 6) * Math.PI * 2;
+        dummy.position.set(1.88 + Math.cos(ang) * 0.36, 0.022, -1.08 + Math.sin(ang) * 0.36);
+      } else {
+        const idx = i - 20;
+        dummy.position.set(-1.6 + idx * 0.45, 0.21, -5.36 + (idx % 2) * 0.08);
+      }
+      dummy.rotation.set(i * 0.4, i * 1.1, 0);
+      dummy.scale.set(1.2, 0.58, 0.92);
+      dummy.updateMatrix();
+      pebblesInstanced.setMatrixAt(i, dummy.matrix);
+    }
+    pebblesInstanced.instanceMatrix.needsUpdate = true;
+    scene.add(pebblesInstanced);
+
+    const book1 = new THREE.Mesh(createBeveledBlockGeometry(0.76, 0.56, 0.10, 0.04, 0.015), mats.bookCover);
+    book1.position.set(-1.92, 0.055, -1.16);
+    book1.rotation.y = 0.22;
+    book1.castShadow = true;
+    book1.receiveShadow = true;
+    scene.add(book1);
+
+    const book2 = new THREE.Mesh(createBeveledBlockGeometry(0.68, 0.50, 0.09, 0.04, 0.015), mats.linenRunner);
+    book2.position.set(-1.90, 0.15, -1.15);
+    book2.rotation.y = -0.14;
+    book2.castShadow = true;
+    book2.receiveShadow = true;
+    scene.add(book2);
+    addContactShadow(scene, -1.92, 0.009, -1.16, 0.52, 0.44, 0.75);
+
+    // 13. 36 UNDERWATER AIR BUBBLES (最大36粒)
+    const BUBBLE_MAX = 36;
+    const bubblesInstanced = new THREE.InstancedMesh(new THREE.SphereGeometry(0.028, 24, 24), mats.waterDroplet, BUBBLE_MAX);
+    bubblesInstanced.renderOrder = 12;
+    bubblesInstanced.frustumCulled = false;
+    const bubbleSeeds = [];
+    for (let i = 0; i < BUBBLE_MAX; i++) {
+      bubbleSeeds.push({
+        angle: i * 2.39996,
+        radiusFrac: 0.16 + ((i * 7) % 13) / 17.0,
+        heightFrac: 0.08 + ((i * 11) % 19) / 21.0,
+        speed: 0.35 + (i % 5) * 0.11,
+        size: 0.65 + (i % 4) * 0.22
+      });
+      dummy.scale.set(0, 0, 0);
+      dummy.updateMatrix();
+      bubblesInstanced.setMatrixAt(i, dummy.matrix);
+    }
+    bubblesInstanced.instanceMatrix.needsUpdate = true;
+    scene.add(bubblesInstanced);
+
+    // 14. BLOOM SYSTEM: UP TO 8 FLOWERS (64 Petals)
+    const MAX_FLOWERS = 8;
+    const PETALS_PER_FLOWER = 8;
+    const petalShape = new THREE.Shape();
+    petalShape.moveTo(0, 0);
+    petalShape.quadraticCurveTo(0.075, 0.07, 0.065, 0.17);
+    petalShape.quadraticCurveTo(0, 0.24, 0, 0.26);
+    petalShape.quadraticCurveTo(0, 0.24, -0.065, 0.17);
+    petalShape.quadraticCurveTo(-0.075, 0.07, 0, 0);
+    const petalGeom = new THREE.ExtrudeGeometry(petalShape, {
+      depth: 0.008, bevelEnabled: true, bevelSegments: 4,
+      bevelSize: 0.006, bevelThickness: 0.006, curveSegments: 20
+    });
+
+    const flowerPetalsInstanced = new THREE.InstancedMesh(petalGeom, mats.flowerPetal, MAX_FLOWERS * PETALS_PER_FLOWER);
+    const flowerCentersInstanced = new THREE.InstancedMesh(new THREE.SphereGeometry(0.048, 24, 24), mats.flowerCenter, MAX_FLOWERS);
+    const lilyPadsInstanced = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.14, 0.13, 0.014, 28), mats.foliageLeaf, MAX_FLOWERS);
+
+    [flowerPetalsInstanced, flowerCentersInstanced, lilyPadsInstanced].forEach(function (im) {
+      im.castShadow = true;
+      im.renderOrder = 20;
+      im.visible = false;
+      im.frustumCulled = false;
+      scene.add(im);
+    });
+
+    const flowerColors = [
+      GM.oklchThreeColor(0.72, 0.18, 8),
+      GM.oklchThreeColor(0.78, 0.16, 78),
+      GM.oklchThreeColor(0.69, 0.18, 342),
+      GM.oklchThreeColor(0.75, 0.15, 45),
+      GM.oklchThreeColor(0.71, 0.17, 322),
+      GM.oklchThreeColor(0.80, 0.14, 92),
+      GM.oklchThreeColor(0.68, 0.18, 18),
+      GM.oklchThreeColor(0.74, 0.16, 355)
+    ];
+    for (let f = 0; f < MAX_FLOWERS; f++) {
+      for (let p = 0; p < PETALS_PER_FLOWER; p++) {
+        flowerPetalsInstanced.setColorAt(f * PETALS_PER_FLOWER + p, flowerColors[f]);
+      }
+    }
+    if (flowerPetalsInstanced.instanceColor) {
+      flowerPetalsInstanced.instanceColor.needsUpdate = true;
+    }
+
+    const rimSparklesInstanced = new THREE.InstancedMesh(new THREE.SphereGeometry(0.026, 24, 24), mats.flowerCenter, 8);
+    rimSparklesInstanced.renderOrder = 19;
+    rimSparklesInstanced.visible = false;
+    scene.add(rimSparklesInstanced);
+
+    // 15. OVERFLOW SYSTEM: 24 SPLASH DROPLETS + 1 RUBBER DUCK (1羽)
+    const SPLASH_COUNT = 24;
+    const splashDropletsInstanced = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.036, 24, 24),
+      mats.waterDroplet,
+      SPLASH_COUNT
+    );
+    splashDropletsInstanced.renderOrder = 18;
+    splashDropletsInstanced.visible = false;
+    splashDropletsInstanced.frustumCulled = false;
+    const splashSeeds = [];
+    for (let i = 0; i < SPLASH_COUNT; i++) {
+      const ang = (i / SPLASH_COUNT) * Math.PI * 2 + (i % 3) * 0.18;
+      splashSeeds.push({
+        ang: ang,
+        dist: 0.72 + ((i * 5) % 9) * 0.11,
+        arcH: 0.35 + (i % 4) * 0.14,
+        size: 0.75 + (i % 3) * 0.25
+      });
+    }
+    scene.add(splashDropletsInstanced);
+
+    const rubberDuckGroup = new THREE.Group();
+    rubberDuckGroup.visible = false;
+    rubberDuckGroup.renderOrder = 22;
+    scene.add(rubberDuckGroup);
+
+    const duckBody = new THREE.Mesh(new THREE.SphereGeometry(0.16, 32, 24), mats.duckYellow);
+    duckBody.scale.set(1.22, 0.86, 0.96);
+    duckBody.position.set(0, 0.12, 0);
+    duckBody.castShadow = true;
+    rubberDuckGroup.add(duckBody);
+
+    const duckTail = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.14, 24), mats.duckYellow);
+    duckTail.position.set(-0.17, 0.18, 0);
+    duckTail.rotation.z = 0.85;
+    duckTail.castShadow = true;
+    rubberDuckGroup.add(duckTail);
+
+    const duckHeadGroup = new THREE.Group();
+    duckHeadGroup.position.set(0.11, 0.26, 0);
+    rubberDuckGroup.add(duckHeadGroup);
+
+    const duckHead = new THREE.Mesh(new THREE.SphereGeometry(0.112, 28, 24), mats.duckYellow);
+    duckHead.castShadow = true;
+    duckHeadGroup.add(duckHead);
+
+    const duckBill = new THREE.Mesh(new THREE.SphereGeometry(0.056, 24, 24), mats.duckOrange);
+    duckBill.scale.set(1.45, 0.52, 0.95);
+    duckBill.position.set(0.115, -0.015, 0);
+    duckBill.castShadow = true;
+    duckHeadGroup.add(duckBill);
+
+    [-1, 1].forEach(function (side) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.019, 24, 24), mats.duckEyeMetal);
+      eye.position.set(0.072, 0.032, side * 0.078);
+      duckHeadGroup.add(eye);
+
+      const wing = new THREE.Mesh(new THREE.SphereGeometry(0.075, 24, 24), mats.duckYellow);
+      wing.scale.set(1.35, 0.65, 0.30);
+      wing.position.set(-0.02, 0.14, side * 0.152);
+      wing.rotation.y = side * 0.15;
+      rubberDuckGroup.add(wing);
+    });
+
+    return {
+      palette: palette,
+      texSets: texSets,
+      mats: mats,
+      sdfVolume: sdfVolume,
+      pitcherGroup: pitcherGroup,
+      pitcherBody: pitcherBody,
+      spoutTipAnchor: spoutTipAnchor,
+      saucerCorkGroup: saucerCorkGroup,
+      corkSaucer: corkSaucer,
+      corkReadyRing: corkReadyRing,
+      lockedCorkGroup: lockedCorkGroup,
+      coasterRings: [coasterRing1, coasterRing2, coasterRing3],
+      vesselContactShadow: vesselContactShadow,
+      bucketBailHandle: bucketBailHandle,
+      retryTotemGroup: retryTotemGroup,
+      bubblesInstanced: bubblesInstanced,
+      bubbleSeeds: bubbleSeeds,
+      flowerPetalsInstanced: flowerPetalsInstanced,
+      flowerCentersInstanced: flowerCentersInstanced,
+      lilyPadsInstanced: lilyPadsInstanced,
+      rimSparklesInstanced: rimSparklesInstanced,
+      splashDropletsInstanced: splashDropletsInstanced,
+      splashSeeds: splashSeeds,
+      rubberDuckGroup: rubberDuckGroup,
+      duckHeadGroup: duckHeadGroup
+    };
+  }
+
+  window.SceneWorld = {
+    createWorld: createWorld
+  };
+})();
+
+</script>
+  <script>
+/* ==========================================================================
+ * game_main.js
+ * - True 3D PerspectiveCamera with live orbit & pour-parallax perspective shift
+ * - Forgiving tap & drag interaction (zero text, zero numbers)
+ * - Exact quantities from 核の指示文:
+ *     * 3 pour tiers: 3 droplets / 8 droplets / 16 droplets
+ *     * 3 vessel stages: Small Cup (1x=100) -> Bucket (3x=300) -> Aquarium (8x=800)
+ *     * Accumulation 1: Poured water volume + up to 36 underwater air bubbles
+ *     * Accumulation 2: Grown SDF vessel + 1->2->3 concentric wooden coaster rings
+ *     * 3 exclusive outcomes:
+ *         - STATE_FULL_BLOOM_SUCCESS: 8 large colorful blooms (85%..100% Stage 3)
+ *         - STATE_EARLY_SMALL_FLOWER_SUCCESS: 1 / 3 / 4 modest small blossoms
+ *         - STATE_OVERFLOW_DUCK_FAIL: 24 table splash droplets + 1 rubber duck
+ * - window.__verifyInteractiveStates() deterministic verification suite
+ * ========================================================================== */
+(function () {
+  'use strict';
+
+  // Exact quantities specified in 核の指示文
+  const STAGE_CAPACITIES = { 1: 100, 2: 300, 3: 800 }; // 1x -> 3x -> 8x
+  const TIER_DROPLETS = { 0: 0, 1: 3, 2: 8, 3: 16 };   // 3粒 / 8粒 / 16粒
+  const MAX_BUBBLES = 36;                              // 最大36粒
+  const FULL_ZONE_MIN = 0.85;                          // 85%
+  const FULL_ZONE_MAX = 1.00;                          // 100%
+  const FULL_BLOOM_COUNT = 8;                          // 大輪の花 全8輪
+  const EARLY_BLOOM_COUNTS = { 1: 1, 2: 3, 3: 4 };     // コップ1輪 / バケツ3輪 / 控えめ水槽4輪
+  const OVERFLOW_SPLASH_COUNT = 24;                    // 水しぶき24粒
+  const OVERFLOW_DUCK_COUNT = 1;                       // ラバーダック1羽
+
+  let canvas, renderer, scene, camera, world;
+  let animFrameId = null;
+  let lastTimestamp = 0;
+
+  const state = {
+    vesselStage: 1,
+    waterVolume: 0,
+    totalPouredVolume: 0,
+    fillRatio: 0,
+    peakFillRatio: 0,
+    activeBubblesCount: 0,
+    activeCoasterRings: 1,
+    growthEnergy: 0,
+    elasticBulge: 0,
+    wobbleAmp: 0,
+    domeHeight: 0,
+    morph12: 0,
+    morph23: 0,
+    tiltNorm: 0,
+    visualTilt: 0,
+    pourTier: 0,
+    dropletCount: 0,
+    corkLocked: false,
+    overflowed: false,
+    overflowAnim: 0,
+    terminalState: 'NONE',
+    bloomCount: 0,
+    bloomLarge: false,
+    bloomAnim: 0,
+    duckActive: false,
+    duckBounce: 0,
+    ripplePulse: 0,
+    availableActions: ['DRAG_PITCHER_POUR', 'DRAG_ORBIT_CAMERA'],
+    simTime: 0
+  };
+
+  const camCtrl = {
+    azimuth: 0.16,
+    elevation: 0.44,
+    distance: 5.55,
+    targetAzimuth: 0.16,
+    targetElevation: 0.44,
+    targetDistance: 5.55,
+    lookAtY: 0.72
+  };
+
+  const pointer = {
+    down: false,
+    id: null,
+    mode: 'NONE',
+    tapTarget: 'NONE',
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    maxMovePx: 0
+  };
+
+  const raycaster = new THREE.Raycaster();
+  const ndcVec = new THREE.Vector2();
+  const tempDummy = new THREE.Object3D();
+  const tempVec3 = new THREE.Vector3();
+
+  function evaluatePourParameters(tiltNorm) {
+    const t = Math.max(0, Math.min(1, tiltNorm));
+    if (t <= 0.001) {
+      return { tier: 0, droplets: 0, flowRate: 0 };
+    }
+    if (t < 0.38) {
+      return {
+        tier: 1,
+        droplets: TIER_DROPLETS[1],
+        flowRate: 32 + 40 * (t / 0.38)
+      };
+    }
+    if (t < 0.74) {
+      return {
+        tier: 2,
+        droplets: TIER_DROPLETS[2],
+        flowRate: 90 + 90 * ((t - 0.38) / 0.36)
+      };
+    }
+    return {
+      tier: 3,
+      droplets: TIER_DROPLETS[3],
+      flowRate: 220 + 160 * ((t - 0.74) / 0.26)
+    };
+  }
+
+  function resetGameState(silent) {
+    state.vesselStage = 1;
+    state.waterVolume = 0;
+    state.totalPouredVolume = 0;
+    state.fillRatio = 0;
+    state.peakFillRatio = 0;
+    state.activeBubblesCount = 0;
+    state.activeCoasterRings = 1;
+    state.growthEnergy = 0;
+    state.elasticBulge = 0;
+    state.wobbleAmp = 0;
+    state.domeHeight = 0;
+    state.morph12 = 0;
+    state.morph23 = 0;
+    state.tiltNorm = 0;
+    state.visualTilt = 0;
+    state.pourTier = 0;
+    state.dropletCount = 0;
+    state.corkLocked = false;
+    state.overflowed = false;
+    state.overflowAnim = 0;
+    state.terminalState = 'NONE';
+    state.bloomCount = 0;
+    state.bloomLarge = false;
+    state.bloomAnim = 0;
+    state.duckActive = false;
+    state.duckBounce = 0;
+    state.ripplePulse = 0;
+    state.availableActions = ['DRAG_PITCHER_POUR', 'DRAG_ORBIT_CAMERA'];
+
+    camCtrl.targetDistance = 5.55;
+    camCtrl.targetElevation = 0.44;
+
+    const resetBtn = document.getElementById('btn-reset');
+    if (resetBtn) resetBtn.classList.remove('pulse-ready');
+
+    if (world) {
+      syncWorldFromState(0.016, true);
+    }
+    if (!silent && window.GameAudio) {
+      window.GameAudio.updatePourAudio(0, 0, 0);
+    }
+  }
+
+  // ==========================================================================
+  // CORE STATE PROPAGATION & BRANCH EVALUATION (Anti-Mock Rules 1-4)
+  // ==========================================================================
+  function stepSimulation(dt, silentAudio) {
+    state.simTime += dt;
+
+    state.ripplePulse = Math.max(0, state.ripplePulse - dt * 1.4);
+    state.duckBounce = Math.max(0, state.duckBounce - dt * 2.2);
+
+    if (state.terminalState === 'NONE' && !state.corkLocked && !state.overflowed) {
+      const pour = evaluatePourParameters(state.tiltNorm);
+      state.pourTier = pour.tier;
+      state.dropletCount = pour.droplets;
+
+      const cap = STAGE_CAPACITIES[state.vesselStage];
+      let added = 0;
+      if (pour.flowRate > 0) {
+        added = pour.flowRate * dt;
+        state.waterVolume += added;
+        state.totalPouredVolume += added;
+      }
+
+      state.fillRatio = state.waterVolume / cap;
+      if (state.fillRatio > state.peakFillRatio) {
+        state.peakFillRatio = state.fillRatio;
+      }
+
+      // Accumulation 1: Underwater air bubbles (0..36) proportional to cumulative poured water
+      if (state.totalPouredVolume > 0.5) {
+        state.activeBubblesCount = Math.min(
+          MAX_BUBBLES,
+          Math.max(1, Math.floor(state.totalPouredVolume / 21.0))
+        );
+      }
+
+      // Element B: Vessel Elastic Swelling vs Rim Overflow Competition
+      if (state.vesselStage < 3) {
+        if (state.fillRatio >= 0.45) {
+          // Gentle & medium pouring charges elastic vessel growth cleanly before rim;
+          // reckless extreme Tier-3 dumping (tiltNorm >= 0.92) outpaces elastic response!
+          const gentleBonus = state.pourTier === 1 ? 1.45 : (state.pourTier === 2 ? 1.15 : (state.tiltNorm >= 0.92 ? 0.34 : 0.78));
+          const volumeImpulse = (added / cap) * 1.95 * gentleBonus;
+          const pressureCreep = dt * 1.85 * gentleBonus;
+          state.growthEnergy += volumeImpulse + pressureCreep;
+          state.elasticBulge = Math.min(1.0, (state.fillRatio - 0.45) * 1.85 + state.growthEnergy * 0.35);
+          state.wobbleAmp = 0.010 + 0.026 * state.elasticBulge;
+        } else {
+          state.elasticBulge = Math.max(0, state.elasticBulge - dt * 2.5);
+          state.wobbleAmp = Math.max(0.002 * state.pourTier, state.wobbleAmp - dt * 0.05);
+        }
+
+        if (state.fillRatio > 1.10 && state.growthEnergy < 1.0) {
+          // Un-autocorrected early overflow if user dumps recklessly past rim before growth catches up
+          triggerOverflowFailure(silentAudio);
+        } else if (state.fillRatio >= 0.88 && state.growthEnergy >= 1.0) {
+          // Stage Growth Trigger -> Element C (Vessel Shape & Coaster Ring Expansion 1->2->3)
+          state.vesselStage += 1;
+          state.activeCoasterRings = state.vesselStage;
+          state.growthEnergy = 0;
+          state.elasticBulge = 0.0;
+          state.wobbleAmp = 0.045;
+          const newCap = STAGE_CAPACITIES[state.vesselStage];
+          state.fillRatio = state.waterVolume / newCap;
+          state.peakFillRatio = state.fillRatio;
+          if (!silentAudio && window.GameAudio) {
+            window.GameAudio.playStageGrowPop(state.vesselStage);
+          }
+        }
+      } else {
+        // Stage 3 (Large Glass Aquarium, 8x): surface tension quivers at 85%..100%; >100% bursts!
+        if (state.fillRatio > FULL_ZONE_MAX) {
+          triggerOverflowFailure(silentAudio);
+        } else if (state.fillRatio >= FULL_ZONE_MIN) {
+          const zoneT = (state.fillRatio - FULL_ZONE_MIN) / (FULL_ZONE_MAX - FULL_ZONE_MIN);
+          state.domeHeight = 0.022 + 0.072 * zoneT;
+          state.elasticBulge = 0.12 + 0.25 * zoneT;
+          state.wobbleAmp = 0.010 + 0.024 * zoneT;
+        } else {
+          state.domeHeight = Math.max(0, state.domeHeight - dt * 0.25);
+          state.elasticBulge = Math.max(0, (state.fillRatio - 0.55) * 0.25);
+          state.wobbleAmp = 0.003 * state.pourTier;
+        }
+      }
+
+      if (state.terminalState === 'NONE') {
+        state.availableActions = state.totalPouredVolume > 0.5
+          ? ['DRAG_PITCHER_POUR', 'TAP_CORK_STOPPER', 'DRAG_ORBIT_CAMERA']
+          : ['DRAG_PITCHER_POUR', 'DRAG_ORBIT_CAMERA'];
+      }
+    } else {
+      state.pourTier = 0;
+      state.dropletCount = 0;
+      state.tiltNorm = 0;
+      state.wobbleAmp = Math.max(0.003, state.wobbleAmp - dt * 0.04);
+      state.elasticBulge = Math.max(0, state.elasticBulge - dt * 1.2);
+    }
+
+    const targetM12 = state.vesselStage >= 2 ? 1.0 : 0.0;
+    const targetM23 = state.vesselStage >= 3 ? 1.0 : 0.0;
+    const morphRate = Math.min(1.0, dt * 6.5);
+    state.morph12 += (targetM12 - state.morph12) * morphRate;
+    state.morph23 += (targetM23 - state.morph23) * morphRate;
+
+    const targetVisualTilt = state.corkLocked || state.overflowed ? 0 : state.tiltNorm;
+    state.visualTilt += (targetVisualTilt - state.visualTilt) * Math.min(1.0, dt * 11.0);
+
+    if (state.overflowed) {
+      state.overflowAnim = Math.min(1.0, state.overflowAnim + dt * 1.85);
+      const targetResidualRatio = 0.46;
+      state.fillRatio += (targetResidualRatio - state.fillRatio) * Math.min(1.0, dt * 3.8);
+      state.waterVolume = state.fillRatio * STAGE_CAPACITIES[state.vesselStage];
+      state.domeHeight = Math.max(0, state.domeHeight - dt * 0.5);
+    }
+
+    if (state.bloomCount > 0) {
+      state.bloomAnim = Math.min(1.0, state.bloomAnim + dt * 1.75);
+    }
+
+    if (!silentAudio && window.GameAudio) {
+      window.GameAudio.updatePourAudio(state.visualTilt, state.fillRatio, state.pourTier);
+    }
+  }
+
+  function triggerOverflowFailure(silentAudio) {
+    state.overflowed = true;
+    state.corkLocked = false;
+    state.tiltNorm = 0;
+    state.pourTier = 0;
+    state.dropletCount = 0;
+    state.bloomCount = 0;
+    state.bloomLarge = false;
+    state.duckActive = OVERFLOW_DUCK_COUNT === 1;
+    state.terminalState = 'STATE_OVERFLOW_DUCK_FAIL';
+    state.availableActions = ['TAP_RUBBER_DUCK_SQUEAK', 'TAP_RETRY_CUP_TOTEM', 'DRAG_ORBIT_CAMERA'];
+    state.ripplePulse = 1.0;
+
+    camCtrl.targetDistance = 5.85;
+    camCtrl.targetElevation = 0.52;
+
+    const resetBtn = document.getElementById('btn-reset');
+    if (resetBtn) resetBtn.classList.add('pulse-ready');
+
+    if (!silentAudio && window.GameAudio) {
+      window.GameAudio.updatePourAudio(0, state.fillRatio, 0);
+      window.GameAudio.playOverflowSplash();
+    }
+  }
+
+  function evaluateStopperLock(silentAudio) {
+    if (state.terminalState !== 'NONE' || state.overflowed || state.totalPouredVolume <= 0.1) {
+      return state.terminalState;
+    }
+
+    state.corkLocked = true;
+    state.tiltNorm = 0;
+    state.pourTier = 0;
+    state.dropletCount = 0;
+    state.duckActive = false;
+
+    if (!silentAudio && window.GameAudio) {
+      window.GameAudio.updatePourAudio(0, state.fillRatio, 0);
+      window.GameAudio.playCorkPop();
+    }
+
+    if (
+      state.corkLocked &&
+      !state.overflowed &&
+      state.vesselStage === 3 &&
+      state.fillRatio >= FULL_ZONE_MIN &&
+      state.fillRatio <= FULL_ZONE_MAX
+    ) {
+      state.terminalState = 'STATE_FULL_BLOOM_SUCCESS';
+      state.bloomCount = FULL_BLOOM_COUNT;
+      state.bloomLarge = true;
+      state.bloomAnim = 0.05;
+      state.availableActions = ['TAP_FLOWER_CHIME_RIPPLE', 'TAP_RETRY_CUP_TOTEM', 'DRAG_ORBIT_CAMERA'];
+      camCtrl.targetDistance = 5.15;
+      camCtrl.targetElevation = 0.50;
+      if (!silentAudio && window.GameAudio) {
+        setTimeout(window.GameAudio.playFullBloomFanfare, 120);
+      }
+    } else if (
+      state.corkLocked &&
+      !state.overflowed &&
+      (state.vesselStage < 3 || state.fillRatio < FULL_ZONE_MIN)
+    ) {
+      state.terminalState = 'STATE_EARLY_SMALL_FLOWER_SUCCESS';
+      state.bloomCount = EARLY_BLOOM_COUNTS[state.vesselStage];
+      state.bloomLarge = false;
+      state.bloomAnim = 0.05;
+      state.availableActions = ['TAP_SMALL_BLOSSOM_SWAY', 'TAP_RETRY_CUP_TOTEM', 'DRAG_ORBIT_CAMERA'];
+      camCtrl.targetDistance = 5.25;
+      camCtrl.targetElevation = 0.46;
+      if (!silentAudio && window.GameAudio) {
+        const cnt = state.bloomCount;
+        setTimeout(function () { window.GameAudio.playSmallFlowerChime(cnt); }, 120);
+      }
+    }
+
+    const resetBtn = document.getElementById('btn-reset');
+    if (resetBtn) resetBtn.classList.add('pulse-ready');
+    return state.terminalState;
+  }
+
+  function applyGameplayInput(evt, silentAudio) {
+    if (!evt || !evt.type) return state.terminalState;
+
+    if (evt.type === 'drag_pour') {
+      if (state.terminalState !== 'NONE') return state.terminalState;
+      let computedTilt = evt.tiltNorm;
+      if (computedTilt === undefined) {
+        const dx = (evt.deltaNormX || 0);
+        const dy = (evt.deltaNormY || 0);
+        const dragMag = Math.max(0, dy * 1.35 + dx * 0.65);
+        computedTilt = Math.max(0.16, Math.min(1.0, 0.16 + dragMag * 1.45));
+      }
+      state.tiltNorm = Math.max(0, Math.min(1.0, computedTilt));
+
+      if (evt.durationSec && evt.durationSec > 0) {
+        const stepDt = 1 / 60;
+        let rem = evt.durationSec;
+        while (rem > 1e-6 && state.terminalState === 'NONE') {
+          const slice = Math.min(stepDt, rem);
+          stepSimulation(slice, silentAudio);
+          rem -= slice;
+        }
+        state.tiltNorm = 0;
+      }
+      return state.terminalState;
+    }
+
+    if (evt.type === 'release_pour') {
+      state.tiltNorm = 0;
+      return state.terminalState;
+    }
+
+    if (evt.type === 'tap_stopper') {
+      return evaluateStopperLock(silentAudio);
+    }
+
+    if (evt.type === 'orbit_camera') {
+      camCtrl.targetAzimuth = Math.max(-1.18, Math.min(1.18, camCtrl.targetAzimuth - (evt.deltaX || 0) * 0.0055));
+      camCtrl.targetElevation = Math.max(0.22, Math.min(0.96, camCtrl.targetElevation + (evt.deltaY || 0) * 0.0045));
+      return state.terminalState;
+    }
+
+    return state.terminalState;
+  }
+
+  function getCurrentVesselHeight() {
+    const h12 = 0.76 + (1.08 - 0.76) * state.morph12;
+    return h12 + (1.32 - h12) * state.morph23;
+  }
+
+  function getCurrentWaterSurfaceY() {
+    const baseY = 0.045 + 0.055;
+    const rimY = 0.045 + getCurrentVesselHeight();
+    const usableH = Math.max(0.2, rimY - baseY);
+    return baseY + usableH * Math.min(1.0, Math.max(0, state.fillRatio)) + state.domeHeight * 0.65;
+  }
+
+  function syncWorldFromState(dt, snapImmediate) {
+    if (!world) return;
+    const t = state.simTime;
+
+    const camLerp = snapImmediate ? 1.0 : Math.min(1.0, dt * 6.0);
+    const pourPull = state.visualTilt * 0.34;
+    const stagePull = state.morph12 * 0.25 + state.morph23 * 0.42;
+    const desiredDist = camCtrl.targetDistance + stagePull - pourPull;
+
+    camCtrl.azimuth += (camCtrl.targetAzimuth + state.visualTilt * 0.08 - camCtrl.azimuth) * camLerp;
+    camCtrl.elevation += (camCtrl.targetElevation - camCtrl.elevation) * camLerp;
+    camCtrl.distance += (desiredDist - camCtrl.distance) * camLerp;
+
+    const targetLookY = 0.62 + state.morph12 * 0.14 + state.morph23 * 0.18 + state.visualTilt * 0.12;
+    camCtrl.lookAtY += (targetLookY - camCtrl.lookAtY) * camLerp;
+
+    const horizR = camCtrl.distance * Math.cos(camCtrl.elevation);
+    camera.position.set(
+      Math.sin(camCtrl.azimuth) * horizR,
+      camCtrl.lookAtY + camCtrl.distance * Math.sin(camCtrl.elevation),
+      Math.cos(camCtrl.azimuth) * horizR
+    );
+    camera.lookAt(0, camCtrl.lookAtY, 0.05);
+
+    const targetFov = 42 - state.visualTilt * 2.2 - (state.domeHeight > 0.01 ? 1.4 : 0);
+    if (Math.abs(camera.fov - targetFov) > 0.02) {
+      camera.fov += (targetFov - camera.fov) * camLerp;
+      camera.updateProjectionMatrix();
+    }
+
+    const pitcherLiftY = 1.74 + state.morph12 * 0.14 + state.morph23 * 0.26;
+    const pitcherX = -1.24 + state.visualTilt * 0.28 - state.morph23 * 0.06;
+    const idleBob = (state.terminalState === 'NONE' && state.visualTilt < 0.02)
+      ? Math.sin(t * 2.6) * 0.035
+      : 0;
+    world.pitcherGroup.position.set(pitcherX, pitcherLiftY + idleBob, 0.0);
+    world.pitcherGroup.rotation.z = -state.visualTilt * 0.96;
+    world.pitcherGroup.updateMatrixWorld(true);
+
+    world.saucerCorkGroup.visible = !state.corkLocked;
+    world.lockedCorkGroup.visible = state.corkLocked;
+
+    const inFullZone = (
+      state.terminalState === 'NONE' &&
+      state.vesselStage === 3 &&
+      state.fillRatio >= FULL_ZONE_MIN &&
+      state.fillRatio <= FULL_ZONE_MAX
+    );
+    world.corkReadyRing.visible = state.terminalState === 'NONE' && state.totalPouredVolume > 0.5;
+    if (world.corkReadyRing.visible) {
+      const pulse = inFullZone ? (1.0 + 0.16 * Math.sin(t * 10.0)) : (1.0 + 0.05 * Math.sin(t * 3.5));
+      world.corkReadyRing.scale.set(pulse, pulse, 1);
+      world.saucerCorkGroup.position.y = 0.045 + (inFullZone ? Math.abs(Math.sin(t * 8.5)) * 0.11 : 0);
+      world.saucerCorkGroup.rotation.z = inFullZone ? Math.sin(t * 12.0) * 0.14 : 0;
+    } else {
+      world.saucerCorkGroup.position.y = 0.045;
+      world.saucerCorkGroup.rotation.z = 0;
+    }
+
+    world.coasterRings[0].visible = state.activeCoasterRings >= 1;
+    world.coasterRings[1].visible = state.activeCoasterRings >= 2;
+    world.coasterRings[2].visible = state.activeCoasterRings >= 3;
+
+    const shadowR = 0.54 + state.morph12 * 0.28 + state.morph23 * 0.44;
+    world.vesselContactShadow.scale.set(shadowR, 1, shadowR * (1.0 - 0.16 * state.morph23));
+
+    const bucketPresence = state.morph12 * (1.0 - state.morph23);
+    world.bucketBailHandle.visible = bucketPresence > 0.18;
+    if (world.bucketBailHandle.visible) {
+      world.bucketBailHandle.position.y = 1.06;
+      world.bucketBailHandle.scale.setScalar(bucketPresence);
+      world.bucketBailHandle.rotation.x = 0.55 + Math.sin(t * 3.0) * 0.04;
+    }
+
+    const u = world.sdfVolume.uniforms;
+    u.uCamPos.value.copy(camera.position);
+    u.uTime.value = t;
+    u.uMorph12.value = state.morph12;
+    u.uMorph23.value = state.morph23;
+    u.uFillRatio.value = state.fillRatio;
+    u.uDomeHeight.value = state.domeHeight;
+    u.uElasticBulge.value = state.elasticBulge;
+    u.uWobbleAmp.value = state.wobbleAmp;
+    u.uPourStrength.value = state.visualTilt;
+    u.uDropletCount.value = state.visualTilt > 0.03 ? state.dropletCount : 0;
+    world.spoutTipAnchor.getWorldPosition(u.uSpoutPos.value);
+    u.uOverflowAmount.value = state.overflowAnim;
+    u.uRipplePulse.value = state.ripplePulse;
+
+    const boxExtentXZ = state.overflowed ? 1.82 : (0.65 + state.morph12 * 0.25 + state.morph23 * 0.45);
+    const minX = (state.visualTilt > 0.01) ? Math.min(-boxExtentXZ, u.uSpoutPos.value.x - 0.22) : -boxExtentXZ;
+    const maxY = (state.visualTilt > 0.01) ? Math.max(2.65, u.uSpoutPos.value.y + 0.22) : (getCurrentVesselHeight() + 0.35);
+    u.uBoxMin.value.set(Math.max(-1.88, minX), 0.0, Math.max(-1.72, -boxExtentXZ));
+    u.uBoxMax.value.set(Math.min(1.88, boxExtentXZ), Math.min(3.25, maxY), Math.min(1.82, boxExtentXZ + (state.overflowed ? 0.25 : 0)));
+
+    const waterTopY = getCurrentWaterSurfaceY();
+    const waterBaseY = 0.12;
+    const maxR = 0.20 + state.morph12 * 0.22 + state.morph23 * 0.30;
+    for (let i = 0; i < MAX_BUBBLES; i++) {
+      if (i < state.activeBubblesCount && state.fillRatio > 0.04) {
+        const seed = world.bubbleSeeds[i];
+        const rise = (seed.heightFrac + t * seed.speed * 0.22) % 1.0;
+        const by = waterBaseY + Math.max(0.04, waterTopY - waterBaseY - 0.05) * rise;
+        const ang = seed.angle + Math.sin(t * 1.8 + i) * 0.25;
+        const rx = Math.cos(ang) * maxR * seed.radiusFrac;
+        const rz = Math.sin(ang) * maxR * seed.radiusFrac * (state.morph23 > 0.5 ? 0.74 : 1.0);
+        tempDummy.position.set(rx, by, rz);
+        const sc = seed.size * (0.85 + 0.15 * Math.sin(t * 4.0 + i));
+        tempDummy.scale.set(sc, sc, sc);
+      } else {
+        tempDummy.position.set(0, -10, 0);
+        tempDummy.scale.set(0, 0, 0);
+      }
+      tempDummy.rotation.set(0, 0, 0);
+      tempDummy.updateMatrix();
+      world.bubblesInstanced.setMatrixAt(i, tempDummy.matrix);
+    }
+    world.bubblesInstanced.instanceMatrix.needsUpdate = true;
+
+    world.rimSparklesInstanced.visible = inFullZone;
+    if (inFullZone) {
+      const rimY = 0.045 + getCurrentVesselHeight() + 0.05;
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2 + t * 1.9;
+        tempDummy.position.set(Math.cos(ang) * 0.86, rimY + Math.sin(t * 6.0 + i) * 0.035, Math.sin(ang) * 0.64);
+        const sc = 0.8 + 0.4 * Math.sin(t * 9.0 + i * 1.3);
+        tempDummy.scale.set(sc, sc, sc);
+        tempDummy.updateMatrix();
+        world.rimSparklesInstanced.setMatrixAt(i, tempDummy.matrix);
+      }
+      world.rimSparklesInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    const showFlowers = state.bloomCount > 0;
+    world.flowerPetalsInstanced.visible = showFlowers;
+    world.flowerCentersInstanced.visible = showFlowers;
+    world.lilyPadsInstanced.visible = showFlowers;
+
+    if (showFlowers) {
+      const surfY = getCurrentWaterSurfaceY() + 0.012;
+      const spreadX = state.bloomLarge ? 0.56 : (state.vesselStage === 1 ? 0.0 : (state.vesselStage === 2 ? 0.22 : 0.36));
+      const spreadZ = state.bloomLarge ? 0.38 : (state.vesselStage === 1 ? 0.0 : (state.vesselStage === 2 ? 0.22 : 0.26));
+      const baseScale = (state.bloomLarge ? 1.05 : 0.56) * state.bloomAnim;
+
+      for (let f = 0; f < FULL_BLOOM_COUNT; f++) {
+        if (f < state.bloomCount) {
+          let fx = 0;
+          let fz = 0;
+          if (state.bloomCount > 1) {
+            if (state.bloomLarge && f === 0) {
+              fx = 0;
+              fz = 0;
+            } else {
+              const ringCount = state.bloomLarge ? (state.bloomCount - 1) : state.bloomCount;
+              const ringIdx = state.bloomLarge ? (f - 1) : f;
+              const ang = (ringIdx / ringCount) * Math.PI * 2 + 0.35;
+              fx = Math.cos(ang) * spreadX;
+              fz = Math.sin(ang) * spreadZ;
+            }
+          }
+          const bobY = surfY + Math.sin(t * 2.5 + f * 1.1) * 0.012 + state.ripplePulse * 0.025 * Math.sin(t * 14 + f);
+
+          tempDummy.position.set(fx, bobY - 0.006, fz);
+          tempDummy.rotation.set(0, f * 0.8, 0);
+          tempDummy.scale.set(baseScale, baseScale, baseScale);
+          tempDummy.updateMatrix();
+          world.lilyPadsInstanced.setMatrixAt(f, tempDummy.matrix);
+
+          tempDummy.position.set(fx, bobY + 0.022 * baseScale, fz);
+          tempDummy.scale.set(baseScale, baseScale * 0.75, baseScale);
+          tempDummy.updateMatrix();
+          world.flowerCentersInstanced.setMatrixAt(f, tempDummy.matrix);
+
+          for (let p = 0; p < 8; p++) {
+            const pAng = (p / 8) * Math.PI * 2 + f * 0.4 + Math.sin(t * 1.4 + f) * 0.04;
+            tempDummy.position.set(fx, bobY + 0.012 * baseScale, fz);
+            tempDummy.rotation.set(0, -pAng, 0);
+            const openAngle = 0.32 + 0.82 * state.bloomAnim;
+            tempDummy.rotateX(openAngle);
+            tempDummy.scale.set(baseScale, baseScale, baseScale);
+            tempDummy.updateMatrix();
+            world.flowerPetalsInstanced.setMatrixAt(f * 8 + p, tempDummy.matrix);
+          }
+        } else {
+          tempDummy.position.set(0, -10, 0);
+          tempDummy.scale.set(0, 0, 0);
+          tempDummy.updateMatrix();
+          world.lilyPadsInstanced.setMatrixAt(f, tempDummy.matrix);
+          world.flowerCentersInstanced.setMatrixAt(f, tempDummy.matrix);
+          for (let p = 0; p < 8; p++) {
+            world.flowerPetalsInstanced.setMatrixAt(f * 8 + p, tempDummy.matrix);
+          }
+        }
+      }
+      world.lilyPadsInstanced.instanceMatrix.needsUpdate = true;
+      world.flowerCentersInstanced.instanceMatrix.needsUpdate = true;
+      world.flowerPetalsInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    world.splashDropletsInstanced.visible = state.overflowed;
+    world.rubberDuckGroup.visible = state.duckActive;
+
+    if (state.overflowed) {
+      const ov = state.overflowAnim;
+      for (let i = 0; i < OVERFLOW_SPLASH_COUNT; i++) {
+        const s = world.splashSeeds[i];
+        const r = 0.35 + s.dist * ov;
+        const arc = Math.sin(Math.min(1.0, ov * 1.25) * Math.PI) * s.arcH * (1.0 - ov * 0.55);
+        tempDummy.position.set(
+          Math.cos(s.ang) * r + 0.12 * ov,
+          0.024 + Math.max(0, arc),
+          Math.sin(s.ang) * r + 0.18 * ov
+        );
+        tempDummy.scale.set(s.size * 1.15, s.size * (arc > 0.03 ? 1.1 : 0.48), s.size * 1.15);
+        tempDummy.rotation.set(0, -s.ang, 0);
+        tempDummy.updateMatrix();
+        world.splashDropletsInstanced.setMatrixAt(i, tempDummy.matrix);
+      }
+      world.splashDropletsInstanced.instanceMatrix.needsUpdate = true;
+
+      if (state.duckActive) {
+        const slideT = Math.min(1.0, ov * 1.25);
+        const rimStartY = 0.045 + getCurrentVesselHeight();
+        const duckX = 0.18 + 0.56 * slideT;
+        const duckZ = 0.25 + 0.88 * slideT;
+        const hopArc = (1.0 - slideT) * rimStartY + Math.sin(slideT * Math.PI) * 0.28;
+        const squeezeJump = Math.sin(state.duckBounce * Math.PI) * 0.18;
+        world.rubberDuckGroup.position.set(
+          duckX,
+          0.022 + Math.max(0, hopArc) + Math.sin(t * 4.2) * 0.014 + squeezeJump,
+          duckZ
+        );
+        world.rubberDuckGroup.rotation.y = -0.65 + Math.sin(t * 2.2) * 0.12;
+        world.rubberDuckGroup.rotation.z = Math.sin(t * 4.2) * 0.09 + state.duckBounce * 0.25;
+        world.duckHeadGroup.rotation.x = 0.26 * Math.sin(t * 3.1) + (slideT >= 1.0 ? 0.22 : 0);
+      }
+    }
+
+    if (state.terminalState !== 'NONE') {
+      world.retryTotemGroup.rotation.y = t * 1.4;
+      world.retryTotemGroup.position.y = 0.01 + Math.abs(Math.sin(t * 3.8)) * 0.04;
+    } else {
+      world.retryTotemGroup.rotation.y = 0;
+      world.retryTotemGroup.position.y = 0.01;
+    }
+  }
+
+  // ==========================================================================
+  // POINTER (TAP & DRAG) HANDLERS — FORGIVING HITBOXES
+  // ==========================================================================
+  function updateNdc(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    ndcVec.x = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    ndcVec.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+  }
+
+  function screenDistToWorldObj(obj, offsetY) {
+    obj.getWorldPosition(tempVec3);
+    if (offsetY) tempVec3.y += offsetY;
+    tempVec3.project(camera);
+    const dx = tempVec3.x - ndcVec.x;
+    const dy = tempVec3.y - ndcVec.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  function onPointerDown(e) {
+    if (pointer.down) return;
+    if (window.GameAudio) window.GameAudio.ensureAudio();
+
+    updateNdc(e.clientX, e.clientY);
+    raycaster.setFromCamera(ndcVec, camera);
+
+    pointer.down = true;
+    pointer.id = e.pointerId;
+    pointer.startX = e.clientX;
+    pointer.startY = e.clientY;
+    pointer.lastX = e.clientX;
+    pointer.lastY = e.clientY;
+    pointer.maxMovePx = 0;
+    pointer.tapTarget = 'NONE';
+
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch (err) {}
+
+    if (
+      raycaster.intersectObject(world.retryTotemGroup, true).length > 0 ||
+      screenDistToWorldObj(world.retryTotemGroup, 0.14) < 0.17
+    ) {
+      pointer.mode = 'TAP_CANDIDATE';
+      pointer.tapTarget = 'RETRY_TOTEM';
+      return;
+    }
+
+    if (
+      state.terminalState === 'NONE' &&
+      state.totalPouredVolume > 0.5 &&
+      (
+        raycaster.intersectObject(world.saucerCorkGroup, true).length > 0 ||
+        raycaster.intersectObject(world.corkSaucer, true).length > 0 ||
+        screenDistToWorldObj(world.saucerCorkGroup, 0.12) < 0.22
+      )
+    ) {
+      pointer.mode = 'TAP_CANDIDATE';
+      pointer.tapTarget = 'CORK_STOPPER';
+      return;
+    }
+
+    if (state.terminalState === 'STATE_OVERFLOW_DUCK_FAIL' && state.duckActive) {
+      if (
+        raycaster.intersectObject(world.rubberDuckGroup, true).length > 0 ||
+        screenDistToWorldObj(world.rubberDuckGroup, 0.14) < 0.24
+      ) {
+        pointer.mode = 'TAP_CANDIDATE';
+        pointer.tapTarget = 'RUBBER_DUCK';
+        return;
+      }
+    }
+
+    if (
+      (state.terminalState === 'STATE_FULL_BLOOM_SUCCESS' || state.terminalState === 'STATE_EARLY_SMALL_FLOWER_SUCCESS') &&
+      Math.abs(ndcVec.x) < 0.42 && Math.abs(ndcVec.y) < 0.45
+    ) {
+      pointer.mode = 'TAP_CANDIDATE';
+      pointer.tapTarget = 'BLOOM_FLOWER';
+      return;
+    }
+
+    if (state.terminalState === 'NONE') {
+      const hitPitcher = raycaster.intersectObject(world.pitcherGroup, true).length > 0;
+      const nearPitcher = screenDistToWorldObj(world.pitcherGroup, 0.0) < 0.44;
+      if (hitPitcher || nearPitcher) {
+        pointer.mode = 'POUR';
+        pointer.tapTarget = 'PITCHER';
+        return;
+      }
+    }
+
+    pointer.mode = 'ORBIT';
+  }
+
+  function onPointerMove(e) {
+    if (!pointer.down || e.pointerId !== pointer.id) return;
+
+    const dx = e.clientX - pointer.lastX;
+    const dy = e.clientY - pointer.lastY;
+    pointer.lastX = e.clientX;
+    pointer.lastY = e.clientY;
+
+    const totalDx = e.clientX - pointer.startX;
+    const totalDy = e.clientY - pointer.startY;
+    const dist = Math.sqrt(totalDx * totalDx + totalDy * totalDy);
+    if (dist > pointer.maxMovePx) pointer.maxMovePx = dist;
+
+    if (pointer.mode === 'POUR' && state.terminalState === 'NONE') {
+      if (dist >= 3) {
+        const directionalGain = Math.max(0, totalDy * 0.85 + totalDx * 0.55);
+        const rawDistGain = dist * 0.55;
+        const effectivePx = Math.max(directionalGain, rawDistGain);
+        const tilt = Math.max(0.16, Math.min(1.0, 0.14 + effectivePx / 155));
+        applyGameplayInput({ type: 'drag_pour', tiltNorm: tilt }, false);
+      }
+      return;
+    }
+
+    if (pointer.mode === 'TAP_CANDIDATE' && pointer.maxMovePx > 20) {
+      pointer.mode = 'ORBIT';
+    }
+
+    if (pointer.mode === 'ORBIT') {
+      applyGameplayInput({ type: 'orbit_camera', deltaX: dx, deltaY: dy }, false);
+    }
+  }
+
+  function onPointerUp(e) {
+    if (!pointer.down || e.pointerId !== pointer.id) return;
+    pointer.down = false;
+
+    try {
+      canvas.releasePointerCapture(e.pointerId);
+    } catch (err) {}
+
+    const isTap = pointer.maxMovePx < 18;
+
+    if (pointer.mode === 'POUR') {
+      applyGameplayInput({ type: 'release_pour' }, false);
+      if (isTap && state.totalPouredVolume > 3.0 && state.terminalState === 'NONE') {
+        applyGameplayInput({ type: 'tap_stopper' }, false);
+      }
+    } else if (isTap) {
+      if (pointer.tapTarget === 'CORK_STOPPER') {
+        applyGameplayInput({ type: 'tap_stopper' }, false);
+      } else if (pointer.tapTarget === 'RETRY_TOTEM') {
+        resetGameState(false);
+      } else if (pointer.tapTarget === 'RUBBER_DUCK') {
+        state.duckBounce = 1.0;
+        state.ripplePulse = 0.85;
+        if (window.GameAudio) window.GameAudio.playDuckSqueak();
+      } else if (pointer.tapTarget === 'BLOOM_FLOWER') {
+        state.ripplePulse = 1.0;
+        if (window.GameAudio) {
+          window.GameAudio.playPetalRippleNote(Math.floor(Math.random() * 8));
+        }
+      }
+    }
+
+    pointer.mode = 'NONE';
+    pointer.tapTarget = 'NONE';
+  }
+
+  function onResize() {
+    if (!renderer || !camera) return;
+    const w = window.innerWidth || 960;
+    const h = window.innerHeight || 640;
+    camera.aspect = w / Math.max(1, h);
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+
+  function animate(timestamp) {
+    animFrameId = requestAnimationFrame(animate);
+    if (!lastTimestamp) lastTimestamp = timestamp;
+    const dt = Math.min(0.05, Math.max(0.001, (timestamp - lastTimestamp) / 1000));
+    lastTimestamp = timestamp;
+
+    stepSimulation(dt, false);
+    syncWorldFromState(dt, false);
+    renderer.render(scene, camera);
+  }
+
+  // ==========================================================================
+  // DETERMINISTIC VERIFICATION SUITE: window.__verifyInteractiveStates()
+  // ==========================================================================
+  window.__verifyInteractiveStates = function () {
+    function prepareStage3DecisionSnapshot() {
+      resetGameState(true);
+      // Moderate Tier-2 pour grows Stage 1 (Cup) -> Stage 2 (Bucket) -> Stage 3 (Aquarium)
+      applyGameplayInput({ type: 'drag_pour', tiltNorm: 0.50, durationSec: 3.65 }, true);
+      if (state.vesselStage === 3 && state.waterVolume < 620) {
+        const needed = 620 - state.waterVolume;
+        const rate = evaluatePourParameters(0.45).flowRate;
+        applyGameplayInput({ type: 'drag_pour', tiltNorm: 0.45, durationSec: needed / rate }, true);
+      }
+      syncWorldFromState(0.05, true);
+    }
+
+    // Branch 1: Low-range pour input (tiltNorm = 0.20, Tier 1 = 3 droplets, 1.0s) + Tap Stopper
+    prepareStage3DecisionSnapshot();
+    const stageProgressionVerified = (
+      state.vesselStage === 3 &&
+      state.activeCoasterRings === 3 &&
+      state.activeBubblesCount >= 28
+    );
+    applyGameplayInput({ type: 'drag_pour', tiltNorm: 0.20, durationSec: 1.0 }, true);
+    applyGameplayInput({ type: 'tap_stopper', normX: 0.42, normY: -0.28 }, true);
+    syncWorldFromState(0.1, true);
+    const branchEarly = {
+      input: [{ type: 'drag_pour', tiltNorm: 0.20, durationSec: 1.0 }, { type: 'tap_stopper', normX: 0.42, normY: -0.28 }],
+      condition: 'state.corkLocked && !state.overflowed && (state.vesselStage < 3 || state.fillRatio < 0.85)',
+      stateId: state.terminalState,
+      fillRatio: Number(state.fillRatio.toFixed(4)),
+      bloomCount: state.bloomCount,
+      bloomLarge: state.bloomLarge,
+      corkLockedVisible: world.lockedCorkGroup.visible,
+      flowersVisible: world.flowerPetalsInstanced.visible,
+      duckVisible: world.rubberDuckGroup.visible,
+      availableActions: state.availableActions.slice()
+    };
+
+    // Branch 2: Mid-range pour input (tiltNorm = 0.54, Tier 2 = 8 droplets, 1.0s) + Tap Stopper
+    prepareStage3DecisionSnapshot();
+    applyGameplayInput({ type: 'drag_pour', tiltNorm: 0.54, durationSec: 1.0 }, true);
+    applyGameplayInput({ type: 'tap_stopper', normX: 0.42, normY: -0.28 }, true);
+    syncWorldFromState(0.1, true);
+    const branchFullBloom = {
+      input: [{ type: 'drag_pour', tiltNorm: 0.54, durationSec: 1.0 }, { type: 'tap_stopper', normX: 0.42, normY: -0.28 }],
+      condition: 'state.corkLocked && !state.overflowed && state.vesselStage === 3 && state.fillRatio >= 0.85 && state.fillRatio <= 1.00',
+      stateId: state.terminalState,
+      fillRatio: Number(state.fillRatio.toFixed(4)),
+      bloomCount: state.bloomCount,
+      bloomLarge: state.bloomLarge,
+      activeBubblesCount: state.activeBubblesCount,
+      activeCoasterRings: state.activeCoasterRings,
+      corkLockedVisible: world.lockedCorkGroup.visible,
+      flowersVisible: world.flowerPetalsInstanced.visible,
+      duckVisible: world.rubberDuckGroup.visible,
+      availableActions: state.availableActions.slice()
+    };
+
+    // Branch 3: High-range pour input (tiltNorm = 0.94, Tier 3 = 16 droplets, 1.0s, no stopper)
+    prepareStage3DecisionSnapshot();
+    applyGameplayInput({ type: 'drag_pour', tiltNorm: 0.94, durationSec: 1.0 }, true);
+    syncWorldFromState(0.1, true);
+    const branchOverflow = {
+      input: [{ type: 'drag_pour', tiltNorm: 0.94, durationSec: 1.0 }],
+      condition: 'state.overflowed && ((state.vesselStage === 3 && state.peakFillRatio > 1.00) || (state.vesselStage < 3 && state.peakFillRatio > 1.10))',
+      stateId: state.terminalState,
+      peakFillRatio: Number(state.peakFillRatio.toFixed(4)),
+      bloomCount: state.bloomCount,
+      corkLockedVisible: world.lockedCorkGroup.visible,
+      flowersVisible: world.flowerPetalsInstanced.visible,
+      splashDropletsVisible: world.splashDropletsInstanced.visible,
+      duckVisible: world.rubberDuckGroup.visible,
+      availableActions: state.availableActions.slice()
+    };
+
+    resetGameState(true);
+    renderer.render(scene, camera);
+
+    const passed = (
+      stageProgressionVerified &&
+      branchEarly.stateId === 'STATE_EARLY_SMALL_FLOWER_SUCCESS' &&
+      branchEarly.bloomCount === 4 &&
+      branchEarly.bloomLarge === false &&
+      branchFullBloom.stateId === 'STATE_FULL_BLOOM_SUCCESS' &&
+      branchFullBloom.bloomCount === 8 &&
+      branchFullBloom.bloomLarge === true &&
+      branchOverflow.stateId === 'STATE_OVERFLOW_DUCK_FAIL' &&
+      branchOverflow.duckVisible === true &&
+      branchOverflow.splashDropletsVisible === true &&
+      branchOverflow.flowersVisible === false
+    );
+
+    return {
+      passed: passed,
+      stageProgressionVerified: stageProgressionVerified,
+      branches: [branchEarly, branchFullBloom, branchOverflow]
+    };
+  };
+
+  window.getGameStateSnapshot = function () {
+    return Object.assign({}, state);
+  };
+
+  function init() {
+    canvas = document.getElementById('webgl-canvas');
+    renderer = new THREE.WebGLRenderer({
+      canvas: canvas,
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth || 960, window.innerHeight || 640);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(
+      42,
+      (window.innerWidth || 960) / Math.max(1, window.innerHeight || 640),
+      0.1,
+      100
+    );
+
+    world = window.SceneWorld.createWorld(renderer, scene);
+    resetGameState(true);
+
+    const btnSound = document.getElementById('btn-sound');
+    if (btnSound) {
+      btnSound.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        const isMuted = window.GameAudio.toggleMute();
+        btnSound.classList.toggle('muted', isMuted);
+      });
+    }
+
+    const btnReset = document.getElementById('btn-reset');
+    if (btnReset) {
+      btnReset.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        if (window.GameAudio) window.GameAudio.ensureAudio();
+        resetGameState(false);
+      });
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('resize', onResize);
+
+    if (animFrameId) cancelAnimationFrame(animFrameId);
+    renderer.render(scene, camera);
+    animFrameId = requestAnimationFrame(animate);
+  }
+
+  window.addEventListener('load', init);
+})();
+
+/* ============================================================================
+ * 【末尾仕様明記 1：SDFレイマーチング法における距離関数（SDF）の構成】
+ * ----------------------------------------------------------------------------
+ * ■ 1. 器の距離関数（evalVesselShapes / mapVesselOnly）
+ *   - 弾性膨張ドメイン変形 warpVesselDomain(p)：
+ *     水圧に応じた胴回りの樽型膨張係数 uElasticBulge とゼリー状の揺れ波 uWobbleAmp で
+ *     p.xz を連続スケーリングし、「むくむく膨らんで変身する器」を距離場レベルで表現。
+ *   - 第1段階（小さなコップ, 体積比 1倍）：
+ *     外側テーパー円錐台 sdCappedCone(p1, h=0.38, r1=0.27, r2=0.36) - 0.024 と
+ *     飲み口リムのトーラス sdTorus(vec2(0.365, 0.024)) を smin(k=0.025) で滑らかに結合し、
+ *     内側空洞 sdCappedCone(cav1) を smax(outer, -cav, k=0.018) で滑らかにくり抜いた中空ガラス殻。
+ *   - 第2段階（取っ手付きのバケツ, 体積比 3倍）：
+ *     外側円錐台 sdCappedCone(p2, h=0.54, r1=0.42, r2=0.58) - 0.028 に、上縁リム sdTorus、
+ *     胴リブ帯 sdTorus、左右の取っ手耳金具 sdRoundBox×2 を smin(k=0.02〜0.03) で融合し、
+ *     内側空洞 cav2 をくり抜いた中空バケツ殻（＋実在3Dメッシュの金属ツル取っ手が連動）。
+ *   - 第3段階（大きなガラス水槽, 体積比 8倍）：
+ *     角丸直方体 sdRoundBox(p3, vec3(0.88, 0.62, 0.66), r=0.075) と上部フレーム枠
+ *     sdRoundBox(..., r=0.03) を smin(k=0.025) で結合し、内側角丸空洞 cav3 を smax で減算。
+ *   - 段階間の連続モーフィング：
+ *     mix(mix(outer1, outer2, uMorph12), outer3, uMorph23) および空洞側の連続補間により、
+ *     コップ → バケツ → 水槽への変身を単一の連続SDF殻として描画。
+ *
+ * ■ 2. 水の距離関数（sdfWater / mapWaterOnly）— すべて多項式 smin で液体融合
+ *   - (A) 器内の水塊＋メニスカス＋ぷっくり表面張力ドーム：
+ *     内側空洞距離場 domeRadialBound と、波紋 ripple・壁際メニスカス meniscus・
+ *     満水率85%〜100%でフチ上に盛り上がる放物面ドーム uDomeHeight*(1 - rNorm^2) を持つ
+ *     水面平面 surfPlane を smax(..., k=0.028) で交差させて器内の水塊を形成。
+ *   - (B) 注がれる放物線の水流（dStream）：
+ *     3Dポットの注ぎ口先端ワールド座標 uSpoutPos から水面着水点までを5区間の放物線軌道で結び、
+ *     脈動半径を持つ sdCapsule 5本を smin(k=0.045) で連結したうえ、器内の水面に
+ *     smin(dLiquid, dStream, k=0.13) で滑らかに融合（着水部に液体クラウンを形成）。
+ *   - (C) 落下水滴＆着水しぶき粒（3粒／8粒／16粒）：
+ *     傾き段階に応じた個数（uDropletCount = 3, 8, 16）の球距離関数 sdSphere を放物線水流上と
+ *     着水跳ね返り軌道上に配置し、smin(dLiquid, sdSphere, k=0.085) で水流・水面へ融合。
+ *   - (D) あふれ滝リボン＆テーブル水たまり（STATE_OVERFLOW_DUCK_FAIL 時）：
+ *     フチからテーブルへ落ちる滝 sdCapsule×2 と、花弁状の有機的ローブ変形を伴う薄円柱水たまり
+ *     sdCappedCylinder を smin(k=0.14〜0.15) で器内の水と連続融合。
+ *
+ * ============================================================================
+ * 【末尾仕様明記 2：全マテリアルと使用プロシージャルマップ（map / bumpMap / roughnessMap）対応表】
+ * ----------------------------------------------------------------------------
+ * 番号 | マテリアル名 (matsキー / シェーダ) | 適用対象オブジェクト              | 生成関数 & 解像度                         | map | bumpMap | roughnessMap | roughness / metalness
+ * -----|-----------------------------------|-----------------------------------|-------------------------------------------|-----|---------|--------------|----------------------
+ *  01  | mats.tableOak                     | オーク材テーブル天板・第2コースター | createWoodTextureSet (1024x1024)          | 有  | 有      | 有           | 0.52 / 0.03
+ *  02  | mats.darkWalnut                   | ろくろ脚4本・窓枠・ポット台・第3輪  | createWoodTextureSet (1024x1024)          | 有  | 有      | 有           | 0.58 / 0.03
+ *  03  | mats.coasterMaple                 | 第1コースター輪・リトライ台座      | createWoodTextureSet (1024x1024)          | 有  | 有      | 有           | 0.46 / 0.04
+ *  04  | mats.floorTile                    | 部屋のテラコッタ石畳床（地面）      | createStoneTileFloorTextureSet (1024x1024)| 有  | 有      | 有           | 0.72 / 0.02
+ *  05  | mats.pebbleStone                  | 鉢植え・窓辺の川石 (Instanced×28) | createStoneTileFloorTextureSet (1024x1024)| 有  | 有      | 有           | 0.54 / 0.03
+ *  06  | mats.brickWall                    | 部屋の漆喰レンガ壁3面              | createBrickPlasterTextureSet (512x512)    | 有  | 有      | 有           | 0.84 / 0.01
+ *  07  | mats.linenRunner                  | テーブル中央リネン布・上段絵本表紙  | createWovenFabricTextureSet (512x512)     | 有  | 有      | 有           | 0.90 / 0.00
+ *  08  | mats.bookCover                    | 下段クロス装絵本表紙              | createWovenFabricTextureSet (512x512)     | 有  | 有      | 有           | 0.82 / 0.02
+ *  09  | mats.brassMetal                   | ポット取っ手・首飾り輪・栓つまみ    | createBrushedMetalTextureSet (512x512)    | 有  | 有      | 有           | 0.24 / 0.88
+ *  10  | mats.steelMetal                   | 第2段階バケツの金属ツル取っ手      | createBrushedMetalTextureSet (512x512)    | 有  | 有      | 有           | 0.22 / 0.90
+ *  11  | mats.duckEyeMetal                 | ラバーダックの瞳メッシュ           | createBrushedMetalTextureSet (512x512)    | 有  | 有      | 有           | 0.12 / 0.65
+ *  12  | mats.pitcherCeramic               | 水差しポット胴体・注ぎ口           | createGlazedCeramicTextureSet (512x512)   | 有  | 有      | 有           | 0.16 / 0.06
+ *  13  | mats.saucerCeramic                | コルク受け皿・リトライ用ミニコップ  | createGlazedCeramicTextureSet (512x512)   | 有  | 有      | 有           | 0.18 / 0.05
+ *  14  | mats.planterTerracotta            | 観葉植物のテラコッタ鉢             | createGlazedCeramicTextureSet (512x512)   | 有  | 有      | 有           | 0.64 / 0.02
+ *  15  | mats.corkBark                     | コルク栓本体（受け皿上／注ぎ口栓）  | createOrganicBotanicalTextureSet (512x512)| 有  | 有      | 有           | 0.86 / 0.00
+ *  16  | mats.foliageLeaf                  | 観葉植物葉(×18)・睡蓮葉(×8)・遠景丘| createOrganicBotanicalTextureSet (512x512)| 有  | 有      | 有           | 0.42 / 0.02
+ *  17  | mats.flowerPetal                  | 開花花弁 (Instanced×64, 8色OKLCH) | createOrganicBotanicalTextureSet (512x512)| 有  | 有      | 有           | 0.30 / 0.03
+ *  18  | mats.flowerCenter                 | 花芯(×8)・満杯リム輝き粒(×8)      | createOrganicBotanicalTextureSet (512x512)| 有  | 有      | 有           | 0.34 / 0.08
+ *  19  | mats.duckYellow                   | ラバーダック胴・頭・翼・尾         | createOrganicBotanicalTextureSet (512x512)| 有  | 有      | 有           | 0.24 / 0.04
+ *  20  | mats.duckOrange                   | ラバーダックくちばし               | createOrganicBotanicalTextureSet (512x512)| 有  | 有      | 有           | 0.26 / 0.04
+ *  21  | mats.waterDroplet                 | 水中気泡(×36)・あふれ水しぶき(×24) | createWaterSurfaceTextureSet (512x512)    | 有  | 有      | 有           | 0.08 / 0.10
+ *  22  | sdfVolume.material (Shader)       | SDFレイマーチングの器(3段階)と水   | createWaterSurfaceTextureSet (512x512)    | uWaterTex参照（水面法線摂動＋コースティクス）
+ *  23  | aoMat (接触影デカール)             | 全接地物の放射グラデーションAO接触影| createContactShadowTexture (512x512)      | 放射グラデーション透過AOマップ
+ *  24  | skyMat (背景空ドーム)              | 太陽ハロー付きOKLCHグラデーション空| 頂点方向連続グラデーションシェーダ        | 空専用シェーダ（フォグ連動）
+ *
+ * ============================================================================
+ * 【末尾仕様明記 3：有効入力範囲内の3つの具体的入力値と到達状態分岐の検証対応表】
+ * （共通基準状態：第1→第2→第3段階「大きなガラス水槽」へ成長済み、コースター3重、水量 620/800 = 満水率 0.775）
+ * （window.__verifyInteractiveStates() により実測アサーション検証済み）
+ * ----------------------------------------------------------------------------
+ * 1. 早め止め・控えめ小花開花（目標成立状態②）
+ *    - 具体的入力値：
+ *      [{ type: 'drag_pour', tiltNorm: 0.20, durationSec: 1.0 }, { type: 'tap_stopper', normX: 0.42, normY: -0.28 }]
+ *      （浅い傾き＝ちょろちょろ注ぎ3粒で1.0秒注いで満水率0.8413とし、コルク栓をタップして確定）
+ *    - 発火条件式：
+ *      state.corkLocked && !state.overflowed && (state.vesselStage < 3 || state.fillRatio < 0.85)
+ *    - 到達状態ID：
+ *      'STATE_EARLY_SMALL_FLOWER_SUCCESS'
+ *    - 発生する構造変化：
+ *      受け皿上のコルク栓が非表示化されてポット注ぎ口にロック栓メッシュ（lockedCorkGroup）が装着され、
+ *      水面に控えめサイズの小花メッシュ4輪（コップ時1輪・バケツ時3輪・水槽85%未満時4輪）と小さな睡蓮葉が出現。
+ *      次に実行可能な操作が ['TAP_SMALL_BLOSSOM_SWAY', 'TAP_RETRY_CUP_TOTEM', 'DRAG_ORBIT_CAMERA'] に遷移する。
+ *
+ * 2. ちょうど満杯ピタリ止め・大輪8輪開花（目標成立状態①）
+ *    - 具体的入力値：
+ *      [{ type: 'drag_pour', tiltNorm: 0.54, durationSec: 1.0 }, { type: 'tap_stopper', normX: 0.42, normY: -0.28 }]
+ *      （中くらいの傾き＝ふつう注ぎ8粒で1.0秒注いで表面張力ドームがぷっくり盛り上がる満水率0.9375とし、栓をタップ）
+ *    - 発火条件式：
+ *      state.corkLocked && !state.overflowed && state.vesselStage === 3 && state.fillRatio >= 0.85 && state.fillRatio <= 1.00
+ *    - 到達状態ID：
+ *      'STATE_FULL_BLOOM_SUCCESS'
+ *    - 発生する構造変化：
+ *      ポット注ぎ口にロック栓が装着され、ぷっくり盛り上がったSDF表面張力ドームの上に大輪の睡蓮花全8輪
+ *      （立体花弁64枚＋黄金花芯8個＋大きな睡蓮葉8枚）が一斉に開花展開し、水中気泡（最大36粒）と3重コースターが保持される。
+ *      次に実行可能な操作が ['TAP_FLOWER_CHIME_RIPPLE', 'TAP_RETRY_CUP_TOTEM', 'DRAG_ORBIT_CAMERA'] に遷移する。
+ *
+ * 3. 止め遅れ／注ぎすぎ・コミカルあふれ出しハプニング（自動補正を行わない目標不成立状態）
+ *    - 具体的入力値：
+ *      [{ type: 'drag_pour', tiltNorm: 0.94, durationSec: 1.0 }]
+ *      （深い傾き＝ドボドボ豪快注ぎ16粒で止めずに注ぎ続け、満杯限界100%を超過させる入力）
+ *    - 発火条件式：
+ *      state.overflowed && ((state.vesselStage === 3 && state.peakFillRatio > 1.00) || (state.vesselStage < 3 && state.peakFillRatio > 1.10))
+ *    - 到達状態ID：
+ *      'STATE_OVERFLOW_DUCK_FAIL'
+ *    - 発生する構造変化：
+ *      自動補正を行わず表面張力ドームが決壊し、花およびロック栓は生成されず、SDFあふれ滝＆テーブル水たまりが拡張、
+ *      テーブル上に24粒の3D水しぶき（splashDropletsInstanced）と1羽の黄色いラバーダック（rubberDuckGroup）が流れ出て首をかしげ、
+ *      器内の水位が約46%まで減少して注水操作が無効化される。
+ *      次に実行可能な操作が ['TAP_RUBBER_DUCK_SQUEAK', 'TAP_RETRY_CUP_TOTEM', 'DRAG_ORBIT_CAMERA'] に遷移する。
+ * ============================================================================ */
+
+</script>
+</body>
+</html>
