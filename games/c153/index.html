@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>c153 タピオカが すえない (3D Verlet Boba Straw)</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="game-root">
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Zero-Text / Zero-Number Pictorial Icon Controls -->
+    <div id="hud-icons">
+      <button id="btn-mute" class="icon-btn" type="button" aria-label="sound">
+        <svg viewBox="0 0 24 24">
+          <path d="M11 5L6 9H3v6h3l5 4V5z"></path>
+          <path class="sound-wave" d="M15.5 8.5a5 5 0 0 1 0 7"></path>
+          <path class="sound-wave" d="M18.8 5.8a9 9 0 0 1 0 12.4"></path>
+          <line class="mute-slash" x1="4" y1="4" x2="20" y2="20"></line>
+        </svg>
+      </button>
+      <button id="btn-reset" class="icon-btn" type="button" aria-label="replay">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 12a9 9 0 1 0 3-6.7"></path>
+          <polyline points="3 4 3 9 8 9"></polyline>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Purely Pictorial Gesture Coach (Upward Straw Drag + Horizontal Cup Shake, Zero Text) -->
+    <div id="gesture-hint">
+      <svg viewBox="0 0 124 40">
+        <!-- Upward suction drag icon -->
+        <g transform="translate(24, 20)">
+          <circle cx="0" cy="11" r="4.5" fill="#5a3320" stroke="#fff3e0" stroke-width="1.5"></circle>
+          <g class="hint-suck-arrow">
+            <line x1="0" y1="5" x2="0" y2="-11" stroke="#fff3e0" stroke-width="2.6" stroke-linecap="round"></line>
+            <polyline points="-5,-6 0,-12 5,-6" fill="none" stroke="#fff3e0" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"></polyline>
+          </g>
+        </g>
+        <circle cx="60" cy="20" r="2" fill="rgba(255,243,224,0.45)"></circle>
+        <!-- Horizontal cup shake icon -->
+        <g transform="translate(94, 20)">
+          <g class="hint-shake-cup">
+            <path d="M-7,-9 L7,-9 L5,10 L-5,10 Z" fill="rgba(255,235,205,0.28)" stroke="#fff3e0" stroke-width="2"></path>
+            <polyline points="-14,-2 -18,1 -14,4" fill="none" stroke="#ffd27d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+            <polyline points="14,-2 18,1 14,4" fill="none" stroke="#ffd27d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></polyline>
+          </g>
+        </g>
+      </svg>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="src/oklch_textures.js"></script>
+  <script src="src/geometries_env.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/verlet.js"></script>
+  <script src="src/game.js"></script>
+
+<!--
+================================================================================
+【1. Verlet粒子法（Verlet Particle Physics）仕様記録】
+- 積分・制約ソルバ: 位置ベース Verlet 積分 (`x_next = x + (x - x_prev)*damping + a*dt^2`)
+- サブステップ数 / 反復回数:
+  * SUBSTEPS = 3 回 / フレーム
+  * CONSTRAINT_ITERS = 10 回 / サブステップ（計 30 反復 / フレーム）
+- ストロー内径（基準半径）: STRAW_INNER_RADIUS = 0.240 (直径 0.480)
+- タピオカ粒の半径（3種類・ソフトボディ弾性変形付き、分割数 28×24 球 InstancedMesh）:
+  * 小粒 (small): r = 0.168（ストロー内径比 0.70倍）
+  * 大粒 (large): r = 0.252（ストロー内径比 1.05倍、壁面圧迫によるクーロン静止摩擦と縦長変形が発生）
+  * 特大もち粒 (xl): r = 0.276（ストロー内径比 1.15倍、強い壁面弾性変形と団子詰まり核を形成）
+- 粒の総数（核の指示文の数値と完全一致）:
+  * 第1段階: 小粒 12粒（氷 2個、クリア目安 6粒）
+  * 第2段階: 小粒 10粒 + 大粒 8粒 = 計 18粒（氷 4個、クリア目安 10粒）
+  * 第3段階: 小粒 12粒 + 大粒 10粒 + 特大もち粒 4粒 = 計 26粒（氷 6個、クリア目安 15粒）
+  * 全3段階通算の総粒子数: 最大 56 粒（ガラス小鉢に蓄積した粒も引き続き Verlet 粒子として保持・積層）
+
+================================================================================
+【2. 全マテリアルとプロシージャルテクスチャ（map / bumpMap / roughnessMap）対応表】
+1.  walnutTableMat       | 1024x1024 Walnut Wood      | map: walnutWood.map       | bumpMap: walnutWood.bumpMap       | roughnessMap: walnutWood.roughnessMap
+2.  terracottaFloorMat   | 1024x1024 Terracotta Tile  | map: terracottaFloor.map  | bumpMap: terracottaFloor.bumpMap  | roughnessMap: terracottaFloor.roughnessMap
+3.  linenCoasterMat      | 512x512 Woven Linen Fabric | map: linenWeave.map       | bumpMap: linenWeave.bumpMap       | roughnessMap: linenWeave.roughnessMap
+4.  brownSugarPearlMat   | 512x512 Brown-Sugar Pearl  | map: tapiocaBrownSugar.map| bumpMap: tapiocaBrownSugar.bumpMap| roughnessMap: tapiocaBrownSugar.roughnessMap
+5.  amberMochiPearlMat   | 512x512 Golden Amber Mochi | map: tapiocaAmberMochi.map| bumpMap: tapiocaAmberMochi.bumpMap| roughnessMap: tapiocaAmberMochi.roughnessMap
+6.  milkTeaVolumeMat     | 512x512 Milk Tea Swirl     | map: milkTea.map          | bumpMap: milkTea.bumpMap          | roughnessMap: milkTea.roughnessMap
+7.  milkTeaMeniscusMat   | 512x512 Milk Tea Meniscus  | map: milkTea.map          | bumpMap: milkTea.bumpMap          | roughnessMap: milkTea.roughnessMap
+8.  clearCupGlassMat     | 512x512 Clear Glass Dew    | map: clearGlass.map       | bumpMap: clearGlass.bumpMap       | roughnessMap: clearGlass.roughnessMap
+9.  glassBowlMat         | 512x512 Glass Bowl Dew     | map: clearGlass.map       | bumpMap: clearGlass.bumpMap       | roughnessMap: clearGlass.roughnessMap
+10. bobaStrawMat         | 512x512 Coral Striped Straw| map: stripedStraw.map     | bumpMap: stripedStraw.bumpMap     | roughnessMap: stripedStraw.roughnessMap
+11. iceCubeMat           | 512x512 Frosted Ice Crystal| map: iceCrystal.map       | bumpMap: iceCrystal.bumpMap       | roughnessMap: iceCrystal.roughnessMap
+12. teaBubbleMat         | 512x512 Micro Bubble Sheen | map: iceCrystal.map       | bumpMap: iceCrystal.bumpMap       | roughnessMap: iceCrystal.roughnessMap
+13. ceramicSaucerMat     | 512x512 Cream Stoneware    | map: ceramicCream.map     | bumpMap: ceramicCream.bumpMap     | roughnessMap: ceramicCream.roughnessMap
+14. ceramicPlanterMat    | 512x512 Sage Glazed Ceramic| map: ceramicSagePot.map   | bumpMap: ceramicSagePot.bumpMap   | roughnessMap: ceramicSagePot.roughnessMap
+15. macaronBerryMat      | 512x512 Berry Shell Glaze  | map: macaronBerry.map     | bumpMap: macaronBerry.bumpMap     | roughnessMap: macaronBerry.roughnessMap
+16. macaronMatchaMat     | 512x512 Matcha Shell Glaze | map: macaronMatcha.map    | bumpMap: macaronMatcha.bumpMap    | roughnessMap: macaronMatcha.roughnessMap
+17. brushedBrassMat      | 512x512 Brushed Brass Metal| map: brushedBrass.map     | bumpMap: brushedBrass.bumpMap     | roughnessMap: brushedBrass.roughnessMap
+18. plantLeafMat         | 512x512 Botanical Leaf Vein| map: leafFoliage.map      | bumpMap: leafFoliage.bumpMap      | roughnessMap: leafFoliage.roughnessMap
+19. pipDoneMat           | 512x512 Glowing Amber Bead | map: tapiocaAmberMochi.map| bumpMap: tapiocaAmberMochi.bumpMap| roughnessMap: tapiocaAmberMochi.roughnessMap
+20. pipPendingMat        | 512x512 Cream Bead Ceramic | map: ceramicCream.map     | bumpMap: ceramicCream.bumpMap     | roughnessMap: ceramicCream.roughnessMap
+(補助メッシュ: 頂点カラー空ドーム MeshBasicMaterial、放射グラデーション接地AO影デカール MeshBasicMaterial)
+
+================================================================================
+【3. インタラクティブ状態遷移・連鎖・3入力検証（window.__verifyInteractiveStates()）】
+■ 2段階以上の要素間状態伝播ルール（2系統）:
+  - 連鎖系統A（団子詰まり過負荷閉塞）:
+    要素A `StrawController`（上ドラッグ吸引速度 `suctionPower >= 0.68` かつ傾き `tiltMag >= 0.52`）
+      → 要素B `VerletPearlSolver`（円錐吸い口 `-0.26 <= s <= 0.42` に 3粒以上が同時殺到し粒子間＋円錐壁制約の圧縮和 `compressionSum >= 0.045` のアーチ閉塞を形成）
+      → 要素C `FlowSystem & DynamicStrawMesh`（`flowBlocked = true`, 流路コンダクタンス `1.0 -> 0.04` に遮断、ストロー3Dメッシュが半径 `+0.105` ぷっくり膨張し、カップ側面に揺らし誘導3Dリングが出現。自動タイマー解除は一切なし）
+  - 連鎖系統B（カップ揺らし氷対流ほぐし → 連なり吸い抜け蓄積）:
+    要素A `CupShaker`（カップ左右ドラッグ速度 `shakeVelX` または側面タップにより `unjamProgress >= 0.95`）
+      → 要素B `IceCubes & ThroatCluster`（角氷の渦対流と水平スロッシング剪断力で吸い口団子粒が半径方向へ散開・ほぐれ遷移）
+      → 要素C `FlowSystem & GlassBowl`（`flowBlocked = false` で流路再開、続く吸引で粒がストロー上端から放物線で飛び出し `GlassBowl` 内の Verlet 蓄積山と受け皿の進捗ビーズが更新）
+
+■ 同一初期状態（Stage 2）から具体的入力値3件のみで分岐する排他的到達状態3件の検証結果:
+  1. 具体的入力値1: `{ suctionSpeed: 0.54, tiltX: 0.02, tiltZ: 0.0 }`（中速・まっすぐ吸引）
+     - 発火条件式: `!flowBlocked && midStrawStuckId === -1 && stageCollected >= 1`
+     - 到達状態ID: `GOAL_SMOOTH_POP`（目標成立状態）
+     - 発生する構造変化: 粒が1粒ずつ整列してストロー上端から飛び出し、ガラス小鉢内の Verlet 粒子山に6粒が物理積層（`collectedInBowl: 6`）・受け皿の進捗ビーズが発光点灯、次操作は連続吸引可能（`CONTINUOUS_SUCTION_OPEN`）。
+  2. 具体的入力値2: `{ suctionSpeed: 0.42, tiltX: 0.36, tiltZ: 0.04 }`（中低速・斜め角度吸引）
+     - 発火条件式: `!flowBlocked && p.radius > STRAW_INNER_RADIUS && 0.55 < p.strawS < 2.25 && |netAxialForce| < staticFriction`
+     - 到達状態ID: `MID_STRAW_STUCK`（中間係留状態）
+     - 発生する構造変化: 大粒（`r=0.252 > 0.240`）が斜め壁面のクーロン静止摩擦でストロー中腹に縦長楕円変形のまま停止係留（`midStrawStuckId: 11`）・該当リングが局所膨張、次有効操作が「ストロー角度を立て直す／小刻みタップ吸引」（`STRAIGHTEN_STRAW_OR_PULSE_TAP`）へ変化。
+  3. 具体的入力値3: `{ suctionSpeed: 0.94, tiltX: 0.82, tiltZ: 0.14 }`（高速・大きく傾けた過負荷吸引）
+     - 発火条件式: `throatCluster.length >= 3 && compressionSum >= 0.045 && suctionPower >= 0.68 && tiltMag >= 0.52`
+     - 到達状態ID: `CLUSTER_JAM_BLOCKED`（自動補正を行わない目標不成立・過負荷流路閉塞状態）
+     - 発生する構造変化: 吸い口に複数粒が団子アーチ状に噛み合って流路が完全閉塞（`flowBlocked: true, collectedInBowl: 0`）、ストロー下部メッシュが大きく膨張変形（`maxBulgeSample: 0.105`）し揺らし誘導3Dアークリングが表示され、吸引操作だけでは進行不能となり「カップ左右ドラッグ揺らし／側面タップ」（`SHAKE_OR_TAP_CUP_REQUIRED`）のみが閉塞解除操作となる。
+================================================================================
+-->
+</body>
+</html>
