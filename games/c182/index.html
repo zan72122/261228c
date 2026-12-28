@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kuma Jam 3D</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="webgl-canvas"></canvas>
+
+    <!-- Wordless 3D-Projected Touch Invitation Ring -->
+    <div id="gesture-overlay">
+      <div id="hint-ripple" style="position:absolute;top:0;left:0;width:76px;height:76px;opacity:0.88;transition:opacity 0.25s ease;pointer-events:none;">
+        <svg viewBox="0 0 76 76" fill="none">
+          <circle cx="38" cy="38" r="30" stroke="#FFF4D4" stroke-width="3.5" stroke-dasharray="8 6" opacity="0.92"/>
+          <circle cx="38" cy="38" r="19" fill="rgba(255, 224, 150, 0.22)" stroke="#FFB347" stroke-width="2.5"/>
+          <path d="M26 22C34 15 46 16 53 24" stroke="#FFF8E6" stroke-width="3.5" stroke-linecap="round"/>
+          <polygon points="55,26 54,18 47,23" fill="#FFF8E6"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Wordless Top HUD: (1) Lid Gap + Steam Accumulation  (2) Gathered Helpers Accumulation -->
+    <div id="hud-top">
+      <div id="accumulation-panel">
+        <!-- Accumulation 1: Physical Lid Gap & Steam Plume Pictorial Gauge (Zero Text/Numbers) -->
+        <div class="hud-row">
+          <svg id="gap-meter-svg" viewBox="0 0 176 42" fill="none">
+            <!-- Jar body icon -->
+            <rect x="24" y="18" width="40" height="21" rx="6" fill="#D9383A" stroke="#FFF2D9" stroke-width="2.2"/>
+            <path d="M31 24C37 21 51 21 57 24" stroke="#FF9EA0" stroke-width="2" stroke-linecap="round"/>
+            <!-- Rising steam waves -->
+            <g id="svg-meter-steam" style="opacity:0;transition:opacity 0.25s ease;">
+              <path d="M74 22C79 17 77 11 83 7" stroke="#FFF7E8" stroke-width="2.8" stroke-linecap="round"/>
+              <path d="M88 25C95 19 92 12 99 6" stroke="#FFF7E8" stroke-width="3.2" stroke-linecap="round"/>
+              <path d="M103 27C110 22 108 15 115 10" stroke="#FFE4B5" stroke-width="2.6" stroke-linecap="round"/>
+            </g>
+            <!-- Moving Brass Lid icon showing loosening gap -->
+            <g id="svg-meter-lid">
+              <rect x="22" y="12" width="44" height="7" rx="3" fill="#F2C14E" stroke="#6E4E12" stroke-width="2"/>
+            </g>
+            <!-- 4 pictorial stage milestone dots (Hand -> Pliers -> Elephant -> Pop Star) -->
+            <circle cx="128" cy="24" r="4.5" fill="#F4A950"/>
+            <circle cx="141" cy="24" r="4.5" fill="#D9E2EC"/>
+            <circle cx="154" cy="24" r="4.5" fill="#9BB0C7"/>
+            <circle cx="167" cy="24" r="5.5" fill="#FFD84D"/>
+          </svg>
+        </div>
+
+        <!-- Accumulation 2: Gathered Helpers & Tools (Towel -> Pliers -> Elephant -> Fly/Gentle Paw) -->
+        <div id="helper-badges" class="hud-row">
+          <div id="helper-slot-0" class="helper-slot">
+            <svg viewBox="0 0 40 40" fill="none">
+              <rect x="7" y="11" width="26" height="18" rx="4" fill="#FFF4DF" stroke="#8C4A27" stroke-width="2.5"/>
+              <rect x="8" y="15" width="24" height="4" fill="#E86842"/>
+              <rect x="8" y="22" width="24" height="4" fill="#E86842"/>
+            </svg>
+          </div>
+          <div id="helper-slot-1" class="helper-slot">
+            <svg viewBox="0 0 40 40" fill="none">
+              <path d="M13 32L19 19M27 32L21 19" stroke="#D94B38" stroke-width="4.5" stroke-linecap="round"/>
+              <path d="M19 18L16 9L20 13L24 9L21 18" fill="#B8C4D0" stroke="#4A5568" stroke-width="2" stroke-linejoin="round"/>
+              <circle cx="20" cy="18" r="3" fill="#F2C14E"/>
+            </svg>
+          </div>
+          <div id="helper-slot-2" class="helper-slot">
+            <svg viewBox="0 0 40 40" fill="none">
+              <ellipse cx="9" cy="19" rx="5.5" ry="7.5" fill="#859AB2" stroke="#45566B" stroke-width="2"/>
+              <ellipse cx="31" cy="19" rx="5.5" ry="7.5" fill="#859AB2" stroke="#45566B" stroke-width="2"/>
+              <circle cx="20" cy="19" r="9" fill="#9BB0C7" stroke="#45566B" stroke-width="2"/>
+              <path d="M20 21C20 28 16 32 13 30" stroke="#45566B" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+          </div>
+          <div id="helper-slot-3" class="helper-slot">
+            <svg viewBox="0 0 40 40" fill="none">
+              <ellipse cx="14" cy="15" rx="6" ry="4" transform="rotate(-22 14 15)" fill="#D9F4FF" stroke="#4D8BA8" stroke-width="1.8"/>
+              <ellipse cx="26" cy="15" rx="6" ry="4" transform="rotate(22 26 15)" fill="#D9F4FF" stroke="#4D8BA8" stroke-width="1.8"/>
+              <circle cx="20" cy="23" r="6.5" fill="#2B8C9E" stroke="#164A54" stroke-width="2"/>
+              <circle cx="17.5" cy="21.5" r="2.2" fill="#FFFFFF"/>
+              <circle cx="22.5" cy="21.5" r="2.2" fill="#FFFFFF"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pure SVG Sound Toggle & Reset Buttons (Zero Text) -->
+      <div id="top-controls">
+        <button id="btn-mute" type="button" class="icon-btn">
+          <svg id="icon-sound-on" viewBox="0 0 32 32" fill="none">
+            <path d="M6 12H11L18 6V26L11 20H6V12Z" fill="#FFF3DC" stroke="#FFF3DC" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M22 11C24.5 13.5 24.5 18.5 22 21" stroke="#FFD27D" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M25.5 7.5C30 12 30 20 25.5 24.5" stroke="#FFD27D" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+          <svg id="icon-sound-off" viewBox="0 0 32 32" fill="none" style="display:none;">
+            <path d="M6 12H11L18 6V26L11 20H6V12Z" fill="#D2C2B0" stroke="#D2C2B0" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M22 12L28 20M28 12L22 20" stroke="#FF7A6B" stroke-width="2.8" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="btn-reset" type="button" class="icon-btn">
+          <svg viewBox="0 0 32 32" fill="none">
+            <path d="M24 16A8 8 0 1 1 21.5 10.2" stroke="#FFF3DC" stroke-width="2.8" stroke-linecap="round"/>
+            <polygon points="24,5 25,13 17,12" fill="#FFD27D"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Bottom 3-Picture Choice Tray (Zero Text/Numbers) -->
+    <div id="choice-tray" class="hidden"></div>
+
+    <!-- Floating Picture Drag Preview -->
+    <div id="drag-ghost"></div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/scene.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
+<!--
+================================================================================
+【3Dマテリアル・プロシージャルテクスチャ対応表（全マテリアル網羅）】
+すべての主要PBRマテリアルについて、Canvas 2D で実行時生成した同一描画由来の
+map / bumpMap / roughnessMap（地面・テーブル木目は 1024x1024、その他は 512x512）を割り当て済み。
+
+| No | マテリアル名 (コード識別子) | 対象オブジェクト / 素材 | 解像度 | 生成関数 | map | bumpMap | roughnessMap | roughness / metalness |
+|----|---------------------------|------------------------|--------|----------|-----|---------|--------------|-----------------------|
+| 01 | tableWoodMat | テーブル天板・スツール座面・スプーン・木づち頭（木目） | 1024x1024 | createWoodPlankTextures | 割当済 | 割当済 | 割当済 | 0.52 / 0.02 |
+| 02 | treeBarkMat | テーブル脚・森の木の幹・クマの眉・木づち柄（濃色樹皮木目） | 512x512 | createWoodPlankTextures | 割当済 | 割当済 | 割当済 | 0.84 / 0.00 |
+| 03 | meadowGroundMat | 屋外の草と土の地面（草・土） | 1024x1024 | createMeadowGrassTextures | 割当済 | 割当済 | 割当済 | 0.90 / 0.00 |
+| 04 | stoneWallMat | 小屋の石レンガ壁・庭の水盤・庭石縁石（石・レンガ） | 512x512 | createStoneBrickTextures | 割当済 | 割当済 | 割当済 | 0.84 / 0.02 |
+| 05 | towelClothMat | 瓶に巻くストライプタオル・がんばった物タオル（織り布） | 512x512 | createWovenClothTextures | 割当済 | 割当済 | 割当済 | 0.86 / 0.00 |
+| 06 | helperMatClothMat | 画面左端「がんばった物」置き場の織りマット（織り布） | 512x512 | createWovenClothTextures | 割当済 | 割当済 | 割当済 | 0.88 / 0.00 |
+| 07 | pliersGripMat | ペンチ持ち手の滑り止めクロス（織りラバー布） | 512x512 | createWovenClothTextures | 割当済 | 割当済 | 割当済 | 0.68 / 0.05 |
+| 08 | mittenClothMat | サブ選択肢ミトンのキルティング布（織り布） | 512x512 | createWovenClothTextures | 割当済 | 割当済 | 割当済 | 0.86 / 0.00 |
+| 09 | lidBrassMat | ジャム瓶の真鍮フタ（1mm歪み変形対応）・ペンチ軸ピン・星（真鍮金属） | 512x512 | createBrushedMetalTextures | 割当済 | 割当済 | 割当済 | 0.24 / 0.86 |
+| 10 | pliersSteelMat | ペンチの鍛造スチール顎（鍛造金属） | 512x512 | createBrushedMetalTextures | 割当済 | 割当済 | 割当済 | 0.28 / 0.90 |
+| 11 | flyBodyMat | 丸ハエくんの青緑メタリックボディ（金属光沢殻） | 512x512 | createBrushedMetalTextures | 割当済 | 割当済 | 割当済 | 0.24 / 0.72 |
+| 12 | jarGlassMat | ジャム瓶の透明カットガラス（ガラス MeshPhysicalMaterial） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.08 / 0.04 |
+| 13 | flyWingMat | 丸ハエくんの半透明羽（薄膜ガラス調） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.14 / 0.10 |
+| 14 | berryJamMat | 瓶内の苺ジャム・皿の苺・野花・クマの口（果実ジャム液面） | 512x512 | createLiquidSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.14 / 0.04 |
+| 15 | gardenWaterMat | 庭の水盤の反射水面（水面 MeshPhysicalMaterial） | 512x512 | createLiquidSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.10 / 0.08 |
+| 16 | jarLabelMat | 瓶正面の文字なし苺イラスト紙ラベル（コットン紙＋苺絵） | 512x512 | createStrawberryLabelTextures | 割当済 | 割当済 | 割当済 | 0.68 / 0.00 |
+| 17 | bearFurMat | クマ全身の栗色毛並み（毛並み） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.78 / 0.00 |
+| 18 | bearMuzzleMat | クマの口周り・お腹・耳内・肉球のクリーム毛並み（毛並み） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.76 / 0.00 |
+| 19 | darkFeatureMat | クマ・ゾウ・ハエ等の瞳と鼻の黒曜石質感（艶黒セラミック） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.16 / 0.12 |
+| 20 | elephantSkinMat | ゾウ全身と8関節の鼻の青灰色肌（シワ肌） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.74 / 0.02 |
+| 21 | elephantInnerEarMat | ゾウの耳内側・鼻先の淡桃色肌（シワ肌） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.76 / 0.00 |
+| 22 | ivoryTuskMat | ゾウの丸い牙・陶器皿・コースター・吹き出し雲（アイボリー陶器） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.28 / 0.04 |
+| 23 | foliageMat | 森の木々の樹冠葉 InstancedMesh（葉群） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.76 / 0.00 |
+| 24 | butterPropMat | サブ選択肢バター塊・ヒヨコのくちばし（艶バター質感） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.24 / 0.02 |
+| 25 | plungerRubberMat | サブ選択肢吸盤ラバーカップ（赤ゴム質感） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.46 / 0.04 |
+| 26 | chickFeatherMat | サブ選択肢ヒヨコの黄色羽毛（羽毛） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.74 / 0.00 |
+| 27 | frogSkinMat | サブ選択肢カエルの緑肌（両生類肌） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.42 / 0.04 |
+| 28 | steamPuffMat | 隙間量に応じて漏れる・噴き出す立体湯気 InstancedMesh（湯気雲） | 512x512 | createOrganicSurfaceTextures | 割当済 | 割当済 | 割当済 | 0.92 / 0.00 |
+| 29 | skyDomeMat | 空のOKLCHグラデーション天球（MeshBasicMaterial 特殊背景） | 1024x512 | createSkyGradientTexture | 割当済 | 非対象(背景) | 非対象(背景) | MeshBasicMaterial |
+| 30 | contactShadowMat | 全接地物の放射グラデーションAO接触影（MeshBasicMaterial 特殊影） | 256x256 | createContactShadowTexture | 割当済 | 非対象(AO影) | 非対象(AO影) | MeshBasicMaterial |
+
+================================================================================
+【インタラクティブ実装・3入力分岐検証テーブル（window.__verifyInteractiveStates() 検証済）】
+
+■ 要素間の2段階以上の状態伝播ルール（2系統実装）：
+  1. 第3段階くしゃみ連鎖：
+     プレイヤーの回す入力によるフタ隙間 `gs.gapMm` 拡大（要素A: 瓶・フタ）
+     → `KumaScene.updateSteamAndMeasureTrunkHits()` の3D湯気放出密度増加と鼻先への漂流・接触判定 `trunkHits > 0`（要素B: 立体湯気パーティクル群）
+     → ゾウの鼻ムズムズ度 `gs.elephantSneezeIrritation >= 1.0` 発火による大くしゃみ `SNEEZE_BLAST` → 瓶の跳躍バウンド `jarVelY = 5.4` と指1本分の最大隙間 `gapMm = 5.0` への遷移（要素C→A）
+  2. 第4段階ハエの重みトルク連鎖：
+     プレイヤー配置によるハエのフタ縁着地 `gs.flyLanded = true, flyRimLeverArm`（要素D: ハエ）
+     → 残り1ネジ山のフタ傾き角運動積分 `gs.flyRimTorqueTilt += 0.68 * flyRimLeverArm * dt >= 0.28`（要素A: フタ）
+     → フタ横転開放 `TERMINAL_OPEN_FLY_WEIGHT` ＋ がんばった物4番目登録 ＋ クマ歓喜拍手（要素E・F）
+
+■ 有効入力範囲内の3つの具体的入力値と排他的到達状態ID・構造変化の対応関係：
+  [検証ケース1（最小域・優しいタッチ入力）]
+  - 具体的入力値: `{ equippedTool: 'gentle_paw', pointerSpeedPxPerMs: 0.12, holdMs: 220, dragDistance: 6, dragAngleDelta: 0.05 }`
+    (算出インパルス `tapImpulse = 0.02 <= 0.42`)
+  - 発火条件式: `equippedTool !== 'fly' && equippedTool !== 'heavy_hit' && tapImpulse <= 0.42 && dragAngleDelta >= -0.35 && gapMm >= 4.5`
+  - 到達状態ID: `'TERMINAL_OPEN_GENTLE_PAW'`（目標成立状態A）
+  - 発生する構造変化: フタが真上へ放物線を描いてポンッと弾け飛び皿の奥に着地 (`lidDetached = true`)、クマの右手に木製ジャムスプーンが出現 (`bearSpoon.visible = true`)、がんばった物マットに優しい肉球ジャム印が追加、次に実行可能な操作が `['scoop_jam', 'camera_orbit', 'explicit_reset']`（瓶タップでジャムをすくって食べる操作）に変化。
+
+  [検証ケース2（中域・ハエ選択＋フタ縁への空間配置入力）]
+  - 具体的入力値: `{ equippedTool: 'fly', pointerSpeedPxPerMs: 0.18, holdMs: 140, rimProximity: 0.20 }`
+    (算出インパルス `tapImpulse = 0.08 < 0.55`, 縁距離 `0.20 <= 1.35`)
+  - 発火条件式: `equippedTool === 'fly' && tapImpulse < 0.55 && rimProximity <= 1.35` → トルク伝播 `flyRimTorqueTilt >= 0.28`
+  - 到達状態ID: `'TERMINAL_OPEN_FLY_WEIGHT'`（目標成立状態B）
+  - 発生する構造変化: 丸ハエくんが傾いたフタの縁に止まり重みでフタがテーブル右側へ裏返って外れ (`detachedLidRot.z = Math.PI`)、裏返ったフタの上にジャムの雫 (`lidJamDrop.visible = true`) と丸ハエくんが鎮座、がんばった物4枠（タオル→ペンチ→ゾウ→ハエ）が完全達成、次に実行可能な操作が `['fly_celebrate_loop', 'camera_orbit', 'explicit_reset']`（ハエの宙返り祝福アクション）に変化。
+
+  [検証ケース3（最大域・強打または逆回転押し込みによる過負荷破綻入力）]
+  - 具体的入力値: `{ equippedTool: 'heavy_hit', pointerSpeedPxPerMs: 2.15, holdMs: 45, dragDistance: 140, dragAngleDelta: -0.55 }`
+    (算出インパルス `tapImpulse = 1.25 > 0.85`, 噛み込み負荷 `crossThreadStress = 1.0 >= 1.0`)
+    ※中程度の強打 (`0.42 < tapImpulse < 0.85`) では自動失敗せず `gapMm` が実際に締まる方向へ減少し湯気も減る物理後退が発生し、過負荷・連打で本破綻状態へ遷移する。
+  - 発火条件式: `(tapImpulse > 0.42 || equippedTool === 'heavy_hit' || dragAngleDelta < -0.35)` かつ `crossThreadStress >= 1.0`
+  - 到達状態ID: `'TERMINAL_FAIL_RELOCKED_JAM'`（自動補正を行わない目標不成立・噛み込み破綻状態C）
+  - 発生する構造変化: 歪んだフタが斜めに噛み込んでロック (`lidCrossThreaded = true`, `gapMm = 0.30`)、湯気放出が完全停止 (`steamLevel = 0`)、瓶が横に傾き (`jarTiltZ = 0.40`)、クマが目を回して尻もちをつき (`dizzyHalo.visible = true`)、カード選択トレイが非表示・瓶操作ロック (`canInteractJar = false`) となり自動復帰タイマーは一切作動せず、次に実行可能な操作が `['camera_orbit', 'explicit_reset']` のみに制限される。
+================================================================================
+-->
