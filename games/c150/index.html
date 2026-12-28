@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>🦍🚄</title>
+  <link rel="stylesheet" href="styles/main.css" />
+</head>
+<body>
+  <div id="canvas-host"></div>
+
+  <!-- Wordless Pictorial Stage & Accumulation HUD (Zero text, zero numbers) -->
+  <div class="hud-top-left" aria-hidden="true">
+    <div class="stage-rail">
+      <!-- Stage 1: Ticket Gate Icon -->
+      <div id="stage-badge-1" class="stage-badge is-active">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="6" width="5" height="13" rx="1.5" />
+          <rect x="16" y="6" width="5" height="13" rx="1.5" />
+          <path d="M12 4v15" stroke-dasharray="2.5 2.5" />
+          <path d="M9.5 7.5L12 5l2.5 2.5" />
+        </svg>
+      </div>
+      <div class="stage-connector"></div>
+      <!-- Stage 2: Luggage Placement Icon -->
+      <div id="stage-badge-2" class="stage-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="8" width="16" height="12" rx="2.5" />
+          <path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2" />
+          <path d="M4 13h16" />
+        </svg>
+      </div>
+      <div class="stage-connector"></div>
+      <!-- Stage 3: Shinkansen Window & Heart Departure Icon -->
+      <div id="stage-badge-3" class="stage-badge">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 16c0-5 4.5-9 11-9h6v10H3v-1z" />
+          <rect x="11" y="10" width="5" height="3.5" rx="1" />
+          <path d="M2 20h20" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- 6 Pictorial Luggage Accumulation Pips -->
+    <div class="luggage-strip">
+      <div id="bag-pip-0" class="bag-pip"></div>
+      <div id="bag-pip-1" class="bag-pip"></div>
+      <div id="bag-pip-2" class="bag-pip"></div>
+      <div id="bag-pip-3" class="bag-pip"></div>
+      <div id="bag-pip-4" class="bag-pip"></div>
+      <div id="bag-pip-5" class="bag-pip"></div>
+    </div>
+  </div>
+
+  <!-- Wordless SVG Action Controls (Sound Mute, 3D Camera Perspective Preset, Reset) -->
+  <div class="hud-top-right">
+    <button id="btn-camera" class="icon-btn" type="button" aria-label="camera">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+        <circle cx="12" cy="13" r="4" />
+      </svg>
+    </button>
+    <button id="btn-sound" class="icon-btn" type="button" aria-label="audio">
+      <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+      </svg>
+      <svg id="icon-sound-off" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+        <line x1="23" y1="9" x2="17" y2="15" />
+        <line x1="17" y1="9" x2="23" y2="15" />
+      </svg>
+    </button>
+    <button id="btn-reset" class="icon-btn" type="button" aria-label="replay">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="23 4 23 10 17 10" />
+        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+      </svg>
+    </button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="src/utils.js"></script>
+  <script src="src/genetics.js"></script>
+  <script src="src/textures.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/gorilla.js"></script>
+  <script src="src/scene.js"></script>
+  <script src="src/gameplay.js"></script>
+  <script src="src/main.js"></script>
+
+<!--
+================================================================================
+【1. 選抜育種法（Selective Breeding Method）仕様・実行結果明記】
+================================================================================
+- 乱数シード（決定論的再現用）：SEED = 20261228 (Mulberry32)
+- 遺伝子総数：32個（主役ゴリラの顔面14遺伝子＋胴体10遺伝子＋四肢8遺伝子）
+- 1世代あたりの個体数：16個体（要件12個体以上を満たす）
+- 世代数：4世代（延べ評価個体数：16個体 × 4世代 = 計64個体、個体番号 G1-01 〜 G4-16 / 通し番号 #1 〜 #64）
+- 世代別選抜推移：
+  * 第1世代 (G1-01〜G1-16)：合格 8個体 / 失格 8個体（失格例：G1-01[EYE_BRIDGE_INTERSECTION, MUZZLE_WIDTH_BREAK, NOSTRIL_OVERFLOW], G1-02[ASYM_SHOULDER, ASYM_LEG], G1-03[MUZZLE_DEPTH_DETACH_OR_SINK, ARM_TORSO_CLIP], G1-07[EYE_BRIDGE_INTERSECTION, ARM_FLOOR_PENETRATION]）最高個体 G1-16 (81.805点)
+  * 第2世代 (G2-01〜G2-16)：合格 16個体 / 失格 0個体、最高個体 G2-16 (83.257点)
+  * 第3世代 (G3-01〜G3-16)：合格 15個体 / 失格 1個体（突然変異による失格：G3-16[ASYM_EAR]）最高個体 G3-01 (83.257点)
+  * 第4世代 (G4-01〜G4-16)：合格 16個体 / 失格 0個体、最高個体 G4-13 (84.265点)
+- 最終的に選抜された主役個体番号：
+  * 個体ID：G4-13（第4世代・第13個体 / 通し個体番号 #61）
+  * 総合評価点：84.265 / 100.000（左右対称性: 27.501/35、ゴリラ骨格比率: 34.340/40、パーツ収まり・表情クリアランス: 22.424/25）
+
+■ 固定評価関数の基準（全世代不変・平均点によるごまかし禁止の即時失格ゲート方式）
+【即時失格ゲート（1項目でも該当した場合は他項目が高得点でも score = -Infinity で即時失格）】
+  1. 左右対称性破綻失格：左右対遺伝子6組（肩幅 G05/G06: 11%超、目半径 G20/G21: 13%超、耳半径 G22/G23: 14%超、上腕長 G25/G26: 10%超、前腕長 G27/G28: 10%超、脚長 G30/G31: 10%超）のいずれか1組でも相対差閾値を超えた場合失格。
+  2. 目・眉弓のめり込み／逸脱失格：両目間隔 G19 < (G20+G21)*1.48（鼻梁での眼球衝突）、外眼角 G19*0.5+max(G20,G21) > G11*0.84（頭蓋外への飛び出し）、眉弓突出 G13 > G11*0.58（瞳の遮蔽）は失格。
+  3. 口吻・鼻孔の破綻／遊離失格：口吻幅 G15 が頭半径 G11 の [0.52, 1.36] 範囲外、口吻突出 G16 が G11 の [0.40, 0.98] 範囲外（陥没または顔面からの遊離）、鼻孔間隔 G18 > G15*0.58 は失格。
+  4. 腕の胴体めり込み／床貫通失格：平均肩張り出し < 胸幅 G02*0.53（腕と胸郭の干渉）、最大腕リーチ > 肩高 + 0.12m（立ち姿での床面貫通）は失格。
+  5. 類人猿シルエット逆転失格：平均脚長 >= 平均腕長*0.76（ゴリラ特有の長い腕比率の崩壊）、または腰幅 G09 > 胸幅 G02*1.03 は失格。
+  6. 頭身バランス崩壊失格：頭半径/胸幅比 (G11/G02) が [0.35, 0.58] 範囲外は失格。
+【合格個体への固定採点式（100点満点）】
+  - 左右対称性スコア（35点満点）：6組の左右相対誤差和・最大誤差に対する指数減衰スコア
+  - 自然なゴリラ比率スコア（40点満点）：胸幅/胴高比(理想0.895)、腕脚比(理想2.66)、頭胸比(理想0.455)、口吻頭比(理想0.806)、腹丸み比(理想0.39)のガウス適合度和
+  - パーツ収まり・愛嬌クリアランス（25点満点）：全32遺伝子の理想調和度(60%)＋眼窩余裕度(20%)＋肩脇クリアランス(20%)
+
+■ 全32遺伝子一覧と最終選抜個体（G4-13 / #61）の確定値：
+  01. G01_torsoHeight         (胴体高さ [0.58..0.92])         : 0.7896
+  02. G02_torsoWidth          (胸郭横幅 [0.52..0.88])         : 0.7178
+  03. G03_chestDepth          (胸板厚み [0.42..0.74])         : 0.5502
+  04. G04_bellyRoundness      (お腹の丸み [0.08..0.36])       : 0.2179
+  05. G05_shoulderSpanL       (左肩張り出し幅 [0.32..0.58])   : 0.4560
+  06. G06_shoulderSpanR       (右肩張り出し幅 [0.32..0.58])   : 0.4524
+  07. G07_shoulderHeightRatio (肩の高さ比率 [0.72..0.94])     : 0.8200
+  08. G08_silverbackHump      (シルバーバック隆起 [0.06..0.28]): 0.1548
+  09. G09_pelvisWidth         (腰幅 [0.40..0.68])             : 0.4933
+  10. G10_torsoForwardLean    (前傾姿勢角度 [0.10..0.38])     : 0.2005
+  11. G11_headRadius          (頭部基本半径 [0.22..0.42])     : 0.3101
+  12. G12_cranialCrestHeight  (頭頂矢状隆起高さ [0.04..0.22]) : 0.0914
+  13. G13_browRidgeProtrusion (眉弓張り出し量 [0.05..0.21])   : 0.0961
+  14. G14_browArchTilt        (眉アーチ傾斜角 [-0.18..0.20])  : -0.0237
+  15. G15_muzzleWidth         (口吻横幅 [0.16..0.38])         : 0.2103
+  16. G16_muzzleProtrusion    (口吻前方突出量 [0.10..0.34])   : 0.1975
+  17. G17_jawDropHeight       (下顎厚み [0.08..0.22])         : 0.1658
+  18. G18_nostrilSpread       (鼻孔間隔 [0.05..0.17])         : 0.0958
+  19. G19_eyeSpacing          (両目中心間隔 [0.07..0.25])     : 0.1621
+  20. G20_eyeRadiusL          (左目半径 [0.024..0.058])       : 0.0383
+  21. G21_eyeRadiusR          (右目半径 [0.024..0.058])       : 0.0378
+  22. G22_earRadiusL          (左耳半径 [0.040..0.090])       : 0.0542
+  23. G23_earRadiusR          (右耳半径 [0.040..0.090])       : 0.0541
+  24. G24_cheekPuff           (頬のふくらみ [0.03..0.15])     : 0.0902
+  25. G25_upperArmLenL        (左上腕長 [0.34..0.58])         : 0.4975
+  26. G26_upperArmLenR        (右上腕長 [0.34..0.58])         : 0.4992
+  27. G27_forearmLenL         (左前腕長 [0.32..0.56])         : 0.4390
+  28. G28_forearmLenR         (右前腕長 [0.32..0.56])         : 0.4425
+  29. G29_knuckleHandScale    (拳・手サイズ [0.10..0.20])     : 0.1335
+  30. G30_thighLenL           (左脚長 [0.24..0.48])           : 0.3458
+  31. G31_thighLenR           (右脚長 [0.24..0.48])           : 0.3493
+  32. G32_footLength          (足サイズ [0.15..0.28])         : 0.2048
+
+================================================================================
+【2. 全マテリアルと使用マップ（map / bumpMap / roughnessMap）完全対応表】
+================================================================================
+プロシージャルテクスチャ生成関数（計10系統、地面3種は1024×1024、他7種は512×512）：
+  - generateStoneTileTextureSet (1024x1024)       -> StoneTile_1024_{map,bump,rough}
+  - generateCabinCarpetTextureSet (1024x1024)     -> CabinCarpet_1024_{map,bump,rough}
+  - generateGrassEarthTextureSet (1024x1024)      -> GrassEarth_1024_{map,bump,rough}
+  - generateBrushedMetalTextureSet (512x512)      -> BrushedMetal_512_{map,bump,rough}
+  - generatePaintedShellTextureSet (512x512)      -> PaintedShell_512_{map,bump,rough}
+  - generateWovenFabricTextureSet (512x512)       -> WovenFabric_512_{map,bump,rough}
+  - generateGorillaFurSkinTextureSet (512x512)    -> GorillaFur_512_{map,bump,rough}
+  - generateWoodBambooTextureSet (512x512)        -> WoodGrain_512_{map,bump,rough}
+  - generateWaterSurfaceTextureSet (512x512)      -> RiverWater_512_{map,bump,rough}
+  - generateOrganicLeatherPeelTextureSet (512x512)-> OrganicPeel_512_{map,bump,rough}
+
+| マテリアルID          | 素材名・用途                           | map                    | bumpMap                 | roughnessMap            | rough | metal |
+|-----------------------|----------------------------------------|------------------------|-------------------------|-------------------------|-------|-------|
+| matStationFloor       | 駅コンコース・ホーム石タイル床         | StoneTile_1024_map     | StoneTile_1024_bump     | StoneTile_1024_rough    | 0.62  | 0.06  |
+| matTactileYellow      | ホーム点字誘導ブロック (Instancedx96)  | OrganicPeel_512_map    | OrganicPeel_512_bump    | OrganicPeel_512_rough   | 0.52  | 0.05  |
+| matCabinFloor         | 新幹線車内ヘリンボーン絨毯床           | CabinCarpet_1024_map   | CabinCarpet_1024_bump   | CabinCarpet_1024_rough  | 0.88  | 0.02  |
+| matScenicGrass        | 車窓遠景の草原・築堤地面               | GrassEarth_1024_map    | GrassEarth_1024_bump    | GrassEarth_1024_rough   | 0.86  | 0.02  |
+| matScenicRiver        | 車窓の清流・川面                       | RiverWater_512_map     | RiverWater_512_bump     | RiverWater_512_rough    | 0.16  | 0.22  |
+| matScenicRock         | 遠景富士山肌・川辺の岩・軌道バラスト   | OrganicPeel_512_map    | OrganicPeel_512_bump    | OrganicPeel_512_rough   | 0.84  | 0.04  |
+| matFujiSnow           | 遠景富士山頂の冠雪面                   | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.55  | 0.04  |
+| matGateSteel          | 自動改札機・台車ヘアラインステンレス   | BrushedMetal_512_map   | BrushedMetal_512_bump   | BrushedMetal_512_rough  | 0.26  | 0.86  |
+| matGateAccentWide     | 幅広改札レーン案内パネル               | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.32  | 0.22  |
+| matGateFlap           | 自動改札フラップ扉                     | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.28  | 0.18  |
+| matShinkansenIvory    | 新幹線アイボリーホワイト塗装外板・先頭 | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.25  | 0.24  |
+| matShinkansenBlue     | 新幹線ディープブルー帯塗装             | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.26  | 0.28  |
+| matCabinInteriorWall  | 車内化粧パネル内壁・荷棚・テーブル     | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.44  | 0.12  |
+| matRackMetal          | 網棚アルミパイプ・レール金具 (Instx64) | BrushedMetal_512_map   | BrushedMetal_512_bump   | BrushedMetal_512_rough  | 0.24  | 0.88  |
+| matBrassHardware      | トランク真鍮留め具・駅発車ベル         | BrushedMetal_512_map   | BrushedMetal_512_bump   | BrushedMetal_512_rough  | 0.25  | 0.88  |
+| matWindowGlass        | 新幹線パノラマ車窓・運転席強化ガラス   | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.08  | 0.15  |
+| matWindowShade        | 車窓ロールカーテン布地                 | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.76  | 0.04  |
+| matSeatPlushTeal      | 普通車リクライニング座席モケット布     | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.82  | 0.03  |
+| matSeatWindowVip      | 奥の特等窓際席(3W)モケット布           | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.78  | 0.04  |
+| matSeatHeadrestCover  | 座席ヘッドレスト白リネンカバー         | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.75  | 0.02  |
+| matPassengerCloth     | 他の乗客の衣服ファブリック             | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.80  | 0.02  |
+| matGorillaDarkFur     | 主役ゴリラ濃茶チャコール体毛           | GorillaFur_512_map     | GorillaFur_512_bump     | GorillaFur_512_rough    | 0.80  | 0.04  |
+| matGorillaSilverFur   | 主役ゴリラ背中のシルバーバック毛並み   | GorillaFur_512_map     | GorillaFur_512_bump     | GorillaFur_512_rough    | 0.72  | 0.08  |
+| matGorillaSkin        | 主役ゴリラ顔面・胸板・手足の革質肌     | OrganicPeel_512_map    | OrganicPeel_512_bump    | OrganicPeel_512_rough   | 0.58  | 0.06  |
+| matGorillaEyeSclera   | 主役ゴリラ白目（角膜反射面）           | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.14  | 0.05  |
+| matGorillaEyePupil    | 主役ゴリラ黒目・虹彩                   | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.10  | 0.08  |
+| matBananaGold         | 荷物1：完熟バナナ束の果皮              | OrganicPeel_512_map    | OrganicPeel_512_bump    | OrganicPeel_512_rough   | 0.46  | 0.04  |
+| matLeatherTrunk       | 荷物2：革製旅行トランク外装            | OrganicPeel_512_map    | OrganicPeel_512_bump    | OrganicPeel_512_rough   | 0.50  | 0.08  |
+| matFuroshikiCloth     | 荷物3：おみやげ朱色風呂敷包み          | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.78  | 0.03  |
+| matEkibenWood         | 荷物4：特製木箱駅弁・経木折箱          | WoodGrain_512_map      | WoodGrain_512_bump      | WoodGrain_512_rough     | 0.64  | 0.03  |
+| matCushionMint        | 荷物5：ふかふか緑クッション布地        | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.84  | 0.02  |
+| matBambooTube         | 荷物6：竹筒みやげ・車窓杉並木の幹      | WoodGrain_512_map      | WoodGrain_512_bump      | WoodGrain_512_rough     | 0.52  | 0.05  |
+| matTreeFoliage        | 車窓の杉並木・緑葉 (Instancedx72)      | GrassEarth_1024_map    | GrassEarth_1024_bump    | GrassEarth_1024_rough   | 0.82  | 0.02  |
+| matHeartRuby          | 機嫌蓄積の立体ハート (ExtrudeGeometry) | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.24  | 0.14  |
+| matCloudPuff          | 機嫌蓄積のもくもく困り雲               | WovenFabric_512_map    | WovenFabric_512_bump    | WovenFabric_512_rough   | 0.86  | 0.02  |
+| matBeaconTidy         | 整頓スロット誘導リング・青信号灯       | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.30  | 0.10  |
+| matBeaconClutter      | 座席・通路スロット誘導リング・注意灯   | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.30  | 0.10  |
+| matBeaconSeatInvite   | 着席可能シート誘導ゴールドリング       | PaintedShell_512_map   | PaintedShell_512_bump   | PaintedShell_512_rough  | 0.26  | 0.18  |
+（※補助非PBRシェーダ2種：接地AO接触影デカール matContactShadow [ContactShadowRadial_256 alpha map]、空グラデーション天球 matSkyDome [SkyGradientDome_512 map]、および透明レイキャスト当たり判定球 hitInvisibleMat [visible:false]）
+
+================================================================================
+【3. インタラクティブ状態伝播・3種の具体的入力値と排他的到達状態の検証対応】
+================================================================================
+検証用アサーション関数：window.__verifyInteractiveStates() にて自動実行・検証可能。
+
+■ 2段階以上の要素間状態伝播ルール：
+  - 系統1（改札幅判定と挟まり解除連鎖）：
+    ゴリラ誘導座標入力 (Entity A: Gorilla.pos) → 改札レーン幅 (0.56m vs 1.24m) と遺伝的肩幅 (0.9084m) の比較で Entity A が WEDGED 遷移 → Entity B (TicketGateフラップ閉鎖 & 頭上Cloudオーラ生成) が発火 → 荷物タップ持ち上げ (gateLuggageTucked=true で実効幅0.508mへ縮小) により Entity B が UNJAMMED_OPEN へ遷移 → Entity C (プラットフォーム進行・乗車ドア荷揚げ段階) が解放。
+  - 系統2（車内荷物配置 → 座席占有・通路クリアランス／過負荷崩壊 → 着席姿勢と新幹線発車制御）：
+    スロットタップ配置入力 (Entity A: LuggageItem[i] & DropSlot) → Entity B (SeatEntity.occupiedByLuggage の更新および CabinAisle の実効通行上限 passableMaxX・通路過負荷 overloadCollapsed の発火) → Entity C (Gorilla の着席姿勢 SEATED_RELAXED / SEATED_TIGHT または通路座り込み FLOOR_PLOP 遷移) → Entity D (ShinkansenTrain ドア閉鎖・車窓高速スクロール出発 または ドア開放・注意灯点滅の停車維持)。
+
+■ 有効入力範囲内の3つの具体的入力値と到達状態ID・構造変化の対応関係：
+  1. [CASE_1_TIDY_WINDOW_VIP]（目標成立状態・最良）
+     - 具体的入力値：改札ドラッグ座標 z = -1.25（幅広レーン）、車内荷物タップ配置先 = ['RACK_1','RACK_2','RACK_3','RACK_4','CUBBY_2','TRAY_3W']（網棚・足元・窓辺整頓6個）、着席選択 = '3W'（x=5.45, z=-1.28 奥の特等窓際席）、落ち着き世話タップ = 3回。
+     - 発火条件式：!state.overloadCollapsed && state.chosenSeatId === '3W' && state.tidyLuggageCount >= 4 && state.aisleLuggageCount <= 1
+     - 到達状態ID：'TERMINAL_WINDOW_BLISS' (goalAchieved: true)
+     - 発生する構造変化：ゴリラが奥の特等窓際席3Wにゆったり着席(SEATED_RELAXED)、全6個の荷物が網棚・足元・窓辺に整然と積載維持、頭上に立体ハート8個が周回、乗車ドアが閉鎖(z=-0.15)し車窓の富士山麓・杉並木・清流が高速(22.0m/s)で流れ始め、車窓ロールカーテン開閉(TAP_WINDOW_SHADE)やドラミング操作が解放される。
+
+  2. [CASE_2_MIXED_AISLE_COZY]（目標成立状態・手前通路席ぎゅうぎゅう相席分岐）
+     - 具体的入力値：改札ドラッグ座標 z = +0.015（中央通常レーン挟まり→荷物持ち上げ解除）、車内荷物タップ配置先 = ['SEAT_3W','SEAT_3W','RACK_1','CUBBY_1','AISLE_2','SEAT_1A']（特等席3Wと手前席1Aを荷物で占有、整頓2個）、着席選択 = '2A'（x=3.35, z=-0.60 中央通路席）、落ち着き世話タップ = 3回。
+     - 発火条件式：!state.overloadCollapsed && (state.chosenSeatId !== '3W' || state.tidyLuggageCount < 4 || state.aisleLuggageCount === 2)
+     - 到達状態ID：'TERMINAL_AISLE_COZY' (goalAchieved: true)
+     - 発生する構造変化：特等席3Wが荷物で物理的に塞がれているためゴリラは中央通路席2Aに肩をすぼめて着席(SEATED_TIGHT, torsoScaleX=0.90)、頭上にハートと雲が混在周回し、隣席や通路脇の荷物が小刻みに揺れる中、ドアが閉まり中速(13.5m/s)で出発。隣接荷物を揺らす操作(TAP_WOBBLE_BAGS)が有効化され、窓際シェード操作は無効となる。
+
+  3. [CASE_3_OVERLOAD_AISLE_COLLAPSE]（目標不成立状態・過負荷／通路閉塞による非自動補正破綻）
+     - 具体的入力値：改札ドラッグ座標 z = +0.95（手前通常レーン挟まり）、荷物6個を抱えたまま通路奥 x = 3.0 へ先行ドラッグ（乗客席接触）、車内荷物タップ配置先 = ['AISLE_1','AISLE_1','AISLE_2']（狭い車内通路床スロットへ3個連続投下）。
+     - 発火条件式：state.aisleLuggageCount >= 3 || (state.placedLuggageCount >= 6 && reachableFreeSeats.length === 0)
+     - 到達状態ID：'TERMINAL_OVERLOAD_AISLE_STUCK' (goalAchieved: false, 自動補正なし)
+     - 発生する構造変化：荷物の自動片付けや自動着席補正は一切行われず、通路の荷物が絨毯上に崩れ落ちて散乱維持(item.collapsed=true, passableMaxX=1.65に閉塞)、ゴリラはその場の床にあぐらでぺたんと座り込み頭をかく姿勢(FLOOR_PLOP)へ遷移し頭上に困り雲5個が蓄積。乗車ドアは開いたまま(doorClosed=false)オレンジ色の注意灯が点滅し、新幹線は発車せずホームに停車維持(trainSpeed=0)となり巡航操作はすべてロックされる。
+================================================================================
+-->
+</body>
+</html>
