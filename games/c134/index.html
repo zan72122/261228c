@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>おだまり！カエル がっしょうだん</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- 完全ノンバーバルUI（文字・数字ゼロ、SVGアイコンのみ：消音切替＆池リセット） -->
+  <div id="hud-controls">
+    <button id="btn-reset" class="icon-btn" type="button" aria-label="reset">
+      <svg viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+        <path d="M3 3v5h5"></path>
+      </svg>
+    </button>
+    <button id="btn-mute" class="icon-btn" type="button" aria-label="audio">
+      <svg id="icon-sound-on" viewBox="0 0 24 24">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+      </svg>
+      <svg id="icon-sound-off" viewBox="0 0 24 24" style="display:none;">
+        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+        <line x1="23" y1="9" x2="17" y2="15"></line>
+        <line x1="17" y1="9" x2="23" y2="15"></line>
+      </svg>
+    </button>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/pond.js"></script>
+  <script src="js/frogs.js"></script>
+  <script src="js/physics.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
+<!--
+================================================================================
+『おだまり！カエル がっしょうだん』(c134) — 設計・機構シミュレーション・素材対応表・状態検証仕様
+================================================================================
+
+【1. 核の指示文の数値仕様・蓄積・段階・連鎖の仕組み】
+- カエルの数: FROG_COUNT = 5（5匹：ソプラノ・アルト・テノール・バリトン・バス）
+- 音の蓄積の種類: ACCUMULATION_TYPES = 2（2種類）
+  1) 高音の小さな星粒 (STAR_MOTE): 小柄〜中柄な高音・中音カエル（Frog 0, 1, 2）の半透明ほっぺ内部に蓄積する面取り3D星結晶。解放時は夜空へ流星状に連射。
+  2) 低音の大きな音玉 (SOUND_ORB): 大柄な低音カエル（Frog 3, 4）の半透明ほっぺ内部に蓄積する発光3D音玉。解放時は池の水面へ飛び出しバウンドして3D波紋リングを広げる。
+- 変化の段階数: STAGE_COUNT = 4（4段階）
+  - 段階1（ぷっくりほっぺ, 半径 0.30〜0.64）: 口を閉じて歌えなかった音が半透明ほっぺにたまり始める。
+  - 段階2（からだ超え風船ほっぺ, 半径 0.64〜1.02）: ほっぺが胴体を超えて膨張し、重みでハスの葉が水面へ沈み込む。
+  - 段階3（隣のカエルを押しのける, 半径 1.02〜1.68）: 膨張した左右のほっぺ球体が隣のカエルのほっぺ／胴体球体と実際に衝突し、めり込み解消制約によって隣を横へ押し動かし、さらにその隣へ玉突き連鎖する。
+  - 段階4（大解放・猛烈な早口ラッシュ／限界時の栓抜けひっくり返り）: 口を開けると蓄積した音キューを超倍速スキャットで一気に解放。上限突破時は「ぷはーっ！」と栓が抜けてひっくり返り目を回す（自動補正なし、タップで起こす操作に変化）。
+
+【2. 機構シミュレーション法（Mechanism Simulation Method）パラメータ】
+- 膨張の速さ (CHEEK_INFLATION_RATE):
+  - 連続ベース膨張速度 CONTINUOUS_INFLATE_SPEED = 0.14 world units/sec
+  - 拍ごとの未歌唱音蓄積パルス NOTE_PULSE_RADIUS = +0.036 world units/note（0.27秒周期）
+  - 口閉じ中の実効平均膨張速度 = 約 0.25 world units/sec
+- ほっぺ半径の上限 (MAX_CHEEK_RADIUS): 1.68 world units（平常時基本半径 BASE_CHEEK_RADIUS = 0.22 × 個体スケール）
+- 押し合いの制約の反復回数 (CONSTRAINT_ITERATIONS): 毎ステップ 12 回反復（緩和係数 CONSTRAINT_RELAXATION = 0.88、蓄積音数に応じた動的質量重み付き球体間位置・半径めり込み制約ソルバ）
+
+【3. 全マテリアル 素材名と使用マップ（map / bumpMap / roughnessMap）対応表】
+| No. | マテリアル名 (Material Name) | 対象メッシュ・部位 | map (Canvas2D Procedural) | bumpMap | roughnessMap | 備考 |
+|-----|------------------------------|-------------------|---------------------------|---------|--------------|------|
+| 01 | matPondWater | 池の水面メッシュ (44×44m 動的波頂点) | water.map (1024×1024) | water.bumpMap (1024×1024) | water.roughnessMap (1024×1024) | 半透明・PMREM環境反射 |
+| 02 | matPondGround | 池底の泥砂・小石床および外周岸辺地形 | pondGround.map (1024×1024) | pondGround.bumpMap (1024×1024) | pondGround.roughnessMap (1024×1024) | 1024×1024 地面テクスチャ |
+| 03 | matStageLilyPad | 主役カエル5匹の肉厚ベベル付きハスの葉ステージ | lilyPad.map (512×512) | lilyPad.bumpMap (512×512) | lilyPad.roughnessMap (512×512) | 放射葉脈・水滴表現 |
+| 04 | matDecorLilyPad | 背景装飾ハスの葉 (InstancedMesh ×36) | lilyPad.map (512×512) | lilyPad.bumpMap (512×512) | lilyPad.roughnessMap (512×512) | InstancedMesh 密度向上 |
+| 05 | matReedStalk | 池畔の揺れるアシの茎 (InstancedMesh ×90) | lilyPad.map (512×512) | lilyPad.bumpMap (512×512) | lilyPad.roughnessMap (512×512) | 風揺れアニメーション |
+| 06 | matCattailHead | ガマの穂 (InstancedMesh ×45, Lathe回転体) | wood.map (512×512) | wood.bumpMap (512×512) | wood.roughnessMap (512×512) | 木質繊維テクスチャ共用 |
+| 07 | matStageWoodPost | 舞台外周のろくろ挽き木製灯籠柱 (Lathe回転体) | wood.map (512×512) | wood.bumpMap (512×512) | wood.roughnessMap (512×512) | 木目・年輪バンプ |
+| 08 | matBrassLantern | 真鍮製灯籠笠・装飾リング | brass.map (512×512) | brass.bumpMap (512×512) | brass.roughnessMap (512×512) | metalness 0.88 環境反射 |
+| 09 | matLanternGlass | 灯籠の発光ガラス球・蓮の花芯 | starCrystal.map (512×512) | starCrystal.bumpMap (512×512) | starCrystal.roughnessMap (512×512) | MeshPhysicalMaterial 発光 |
+| 10 | matShoreStone | 岸辺の苔むした岩＆小石 (InstancedMesh ×55) | stone.map (512×512) | stone.bumpMap (512×512) | stone.roughnessMap (512×512) | 花崗岩粒子＋苔マスク |
+| 11 | matFireflyGlow | 池を舞うホタル粒子 (InstancedMesh ×48) | starCrystal.map (512×512) | starCrystal.bumpMap (512×512) | starCrystal.roughnessMap (512×512) | 発光ホタル |
+| 12 | matWaterRipple | 水面の3D波紋トーラスリングプール | water.map (1024×1024) | water.bumpMap (1024×1024) | water.roughnessMap (1024×1024) | 音玉着水・水面タップ波紋 |
+| 13 | matLotusBloom | 大合奏成立時に開花する黄金の3D蓮の花弁 | starCrystal.map (512×512) | starCrystal.bumpMap (512×512) | starCrystal.roughnessMap (512×512) | 目標成立状態の構造変化要素 |
+| 14 | matFrogSkin | カエル5匹の胴体(Lathe)・頭部・まぶた・手足 | frogSkin.map (512×512) | frogSkin.bumpMap (512×512) | frogSkin.roughnessMap (512×512) | OKLCH 5色展開・清潔グミ陶器肌 |
+| 15 | matFrogBelly | カエル5匹のお腹・可動下あご | frogSkin.map (512×512) | frogSkin.bumpMap (512×512) | frogSkin.roughnessMap (512×512) | OKLCH 明色5色展開 |
+| 16 | matFrogMouthInner | カエルの口内メッシュ | frogSkin.map (512×512) | frogSkin.bumpMap (512×512) | frogSkin.roughnessMap (512×512) | 開口時のみ露出 |
+| 17 | matFrogEyeWhite | カエルの白目球体 | cheekGummy.map (512×512) | cheekGummy.bumpMap (512×512) | cheekGummy.roughnessMap (512×512) | 高光沢反射 |
+| 18 | matFrogEyePupil | カエルの黒目球体 | cheekGummy.map (512×512) | cheekGummy.bumpMap (512×512) | cheekGummy.roughnessMap (512×512) | 寄り目・ぐるぐる目可動 |
+| 19 | matFrogRibbon | カエル5匹の合唱蝶ネクタイ (ベベルExtrude) | fabric.map (512×512) | fabric.bumpMap (512×512) | fabric.roughnessMap (512×512) | 綾織り布テクスチャ |
+| 20 | matCheekTranslucent | カエル5匹の左右の半透明風船ほっぺ球体 | cheekGummy.map (512×512) | cheekGummy.bumpMap (512×512) | cheekGummy.roughnessMap (512×512) | MeshPhysicalMaterial clearcoat |
+| 21 | matStarMote | ほっぺ内部蓄積＆夜空放出用の高音3D星粒 | starCrystal.map (512×512) | starCrystal.bumpMap (512×512) | starCrystal.roughnessMap (512×512) | 蓄積要素1（高音の小さな星粒） |
+| 22 | matSoundOrb | ほっぺ内部蓄積＆水面バウンド用の低音3D音玉 | soundOrb.map (512×512) | soundOrb.bumpMap (512×512) | soundOrb.roughnessMap (512×512) | 蓄積要素2（低音の大きな音玉） |
+| 23 | matDizzyStar | 過負荷ひっくり返り時に頭上を回る3D星リング | brass.map (512×512) | brass.bumpMap (512×512) | brass.roughnessMap (512×512) | 過負荷破綻状態の構造変化要素 |
+| 補助A | matContactShadow | カエル・ハスの葉・柱・岩の接地部放射AO接触影 | contactShadow (256×256 放射α) | なし（接地減光デカール専用） | なし（接地減光デカール専用） | MeshBasicMaterial 放射AO影 |
+| 補助B | matSkyDome | 遠景グラデーション夜空天球ドーム | 頂点カラーOKLCHグラデーション | なし（背景天球専用） | なし（背景天球専用） | Fog連携遠景奥行き |
+| 補助C | matHitbox | タップ＆ドラッグ用の非表示当たり判定補助球 | 非表示 (visible: false) | なし（描画されない判定球） | なし（描画されない判定球） | Raycaster 補助 |
+
+【4. インタラクティブ実装の完了条件・状態伝播・3入力検証（window.__verifyInteractiveStates() で自動検証済）】
+- 2段階以上の要素間状態伝播ルール:
+  入力でカエルA（例: Frog 1, 2）の口を閉じる → 要素Aの `cheekRadius` が段階3（>= 1.02）へ膨張し隣のカエルB（Frog 3）の球体領域へめり込む → 12回反復制約ソルバにより要素Bが実際に横へ押し動かされて `shoveIntensity > 0`（ハスの葉傾斜＋歌声ビブラート変調）が発火 → 押し出された要素Bの右側面がさらに隣の要素C（Frog 4）へ接触・押出しを伝播（`Frog 2 -> Frog 3 -> Frog 4`, `propagationChainDepth >= 2`）。
+- 有効入力範囲内の3つの具体的入力値・発火条件式・到達状態ID・構造変化の対応関係:
+  1) 【単体短時間タップ解放】
+     - 具体的入力値: 中央カエル (Frog 2, `ndcX = 0.000, ndcY = -0.056`) を単体タップして口を閉じ `1.2秒` 蓄積後に再タップで開放
+     - 発火条件式: `releasedFrogIds.length === 1 && frog.cheekRadius < MAX_CHEEK_RADIUS`
+     - 到達状態ID: `STATE_SOLO_SCAT_RELEASE`
+     - 発生する構造変化: Frog 2 のみが `status = 'RUSHING'`（単体早口スキャット＆単体星粒放出）へ遷移し、`lotusBloomGroup.visible = false`、`dizzyCrown.visible = false`、`canCloseMouth = true`。
+  2) 【複数カエル連鎖押し合い＆ドラッグ一掃ウェーブ解放（目標成立状態）】
+     - 具体的入力値: Frog 1 (`ndcX = -0.207`) から Frog 2 (`ndcX = 0.000`) までドラッグして口を閉じ、`3.5秒` 保持して段階3の玉突き押し合い連鎖（`Frog 2 -> Frog 3 -> Frog 4`）を発生させた後、Frog 1 → Frog 2 を横断ドラッグで一斉開放
+     - 発火条件式: `releasedFrogIds.length >= 2 && (maxChainShoveDepth >= 2 || dragSpanWorldX >= 2.2)`
+     - 到達状態ID: `STATE_ENSEMBLE_WAVE_SYMPHONY`
+     - 発生する構造変化: 池のステージ前方に黄金の3D蓮の花群が開花・回転（`lotusBloomGroup.visible = true`）、複数カエルが同時に高速スキャット合奏へ遷移し、祝祭和音と黄金波紋が発生。
+  3) 【上限突破の長時間口閉じ保持（自動補正を行わない過負荷破綻状態）】
+     - 具体的入力値: Frog 3 (`ndcX = 0.208, ndcY = -0.044`) をタップして口を閉じたまま開放せず `6.8秒` 保持（その後さらに `4.0秒` 無操作放置）
+     - 発火条件式: `frog.mouthClosed && frog.cheekRadius >= MAX_CHEEK_RADIUS (1.68)`
+     - 到達状態ID: `STATE_OVERLOAD_TUMBLE`
+     - 発生する構造変化: 「ぷはーっ！」と栓が抜けてカエルが仰向けにひっくり返り（`flipContainer.rotation.z = Math.PI`, `status = 'TUMBLED_DIZZY'`）、頭上に回転する3Dめまい星リングが出現（`dizzyCrown.visible = true`）。口閉じ操作がロック（`canCloseMouth = false`）され、時間経過では自動復帰せず、次に実行可能な操作が「タップして起こしてあげる回復操作」のみに変化する。
+================================================================================
+-->
