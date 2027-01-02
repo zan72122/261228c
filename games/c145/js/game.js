@@ -1,8 +1,9 @@
 // ============================================================================
 // js/game.js
-// Main Three.js true-3D controller, interactive pointer/touch state machine,
-// dynamic perspective camera orbit & throw dolly, multi-entity state
-// propagation, and deterministic anti-mock verification suite.
+// Main Three.js true-3D controller (v2 visual & spatial overhaul), interactive
+// pointer/touch state machine, 3-layer gorge camera framing & throw dolly,
+// slanted morning gorge lighting + rim light + linear atmospheric fog,
+// multi-entity state propagation, and deterministic anti-mock verification suite.
 // ============================================================================
 (function (global) {
   'use strict';
@@ -12,6 +13,9 @@
   const SC = global.SPBStoneCarving;
   const TX = global.SPBTextures;
   const AU = global.SPBAudio;
+
+  const TRAY_STONE_SCALE = 0.84;
+  const ACTIVE_STONE_SCALE = 1.22;
 
   class StonePolishBowlingGame {
     constructor() {
@@ -36,11 +40,11 @@
       this.trayStones = [];         // Always 3 candidate stones (jasper, chert, amber)
       this.stoneSwapAnim = null;
 
-      // Camera perspective orbit & throw-tracking dolly
+      // Camera perspective orbit & throw-tracking dolly (v2 3-layer gorge composition)
       this.orbitYaw = 0.0;
-      this.orbitPitch = 0.48;
+      this.orbitPitch = 0.32;
       this.targetOrbitYaw = 0.0;
-      this.targetOrbitPitch = 0.48;
+      this.targetOrbitPitch = 0.32;
       this.camDolly = 0.0;          // 0 at workbench -> 1 following down lane
 
       // Pointer interaction state
@@ -89,15 +93,17 @@
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      this.renderer.toneMappingExposure = 1.08;
+      this.renderer.toneMappingExposure = 1.04;
       if (THREE.sRGBEncoding !== undefined) {
         this.renderer.outputEncoding = THREE.sRGBEncoding;
       }
 
       this.scene = new THREE.Scene();
-      this.scene.fog = new THREE.FogExp2(TX.oklchHex(0.79, 0.045, 214), 0.0115);
+      // Linear atmospheric fog: keeps foreground workbench & pin deck (0..22m) crystal clear,
+      // softly layering distant gorge forest & 3 mountain ridges (22..78m)
+      this.scene.fog = new THREE.Fog(TX.oklchHex(0.76, 0.052, 218), 22.0, 78.0);
 
-      // PMREMGenerator + RoomEnvironment for water, wet polished stone, and bronze reflections
+      // PMREMGenerator + Gorge RoomEnvironment for sharp sky speculars & deep dark undersides
       if (THREE.PMREMGenerator) {
         const pmrem = new THREE.PMREMGenerator(this.renderer);
         if (pmrem.compileEquirectangularShader) pmrem.compileEquirectangularShader();
@@ -105,31 +111,44 @@
         const envRT = pmrem.fromScene(envScene, 0.04);
         this.scene.environment = envRT.texture;
         pmrem.dispose();
+        this.renderer.setRenderTarget(null);
       }
 
-      // True 3D PerspectiveCamera (changes perspective foreshortening via orbit & throw dolly)
-      this.camera = new THREE.PerspectiveCamera(44, w / h, 0.15, 240);
+      // True 3D PerspectiveCamera (fov 41 deg frames foreground bench + oversized pins + upstream waterfall/mountains/sky)
+      this.camera = new THREE.PerspectiveCamera(41, w / h, 0.15, 260);
 
-      // Warm sunlight with 2048x2048 PCFSoftShadowMap
-      this.sunLight = new THREE.DirectionalLight(TX.oklchHex(0.97, 0.038, 86), 1.30);
-      this.sunLight.position.set(7.5, 13.5, 8.5);
+      // Slanted morning gorge sunlight from front-left mid-angle with crisp 2048x2048 PCFSoftShadowMap
+      this.sunLight = new THREE.DirectionalLight(TX.oklchHex(0.97, 0.052, 82), 1.68);
+      this.sunLight.position.set(-11.5, 10.8, 5.8);
+      this.sunLight.target.position.set(0, 0.2, -3.2);
+      this.scene.add(this.sunLight.target);
       this.sunLight.castShadow = true;
       this.sunLight.shadow.mapSize.set(2048, 2048);
-      this.sunLight.shadow.camera.near = 1.0;
-      this.sunLight.shadow.camera.far = 42.0;
-      this.sunLight.shadow.camera.left = -8.5;
-      this.sunLight.shadow.camera.right = 8.5;
-      this.sunLight.shadow.camera.top = 12.5;
-      this.sunLight.shadow.camera.bottom = -12.5;
-      this.sunLight.shadow.bias = -0.0005;
+      this.sunLight.shadow.camera.near = 1.5;
+      this.sunLight.shadow.camera.far = 46.0;
+      this.sunLight.shadow.camera.left = -11.5;
+      this.sunLight.shadow.camera.right = 11.5;
+      this.sunLight.shadow.camera.top = 13.5;
+      this.sunLight.shadow.camera.bottom = -13.5;
+      this.sunLight.shadow.bias = -0.00035;
+      if (this.sunLight.shadow.normalBias !== undefined) {
+        this.sunLight.shadow.normalBias = 0.018;
+      }
       this.scene.add(this.sunLight);
 
+      // Restrained hemisphere ambient with dark wet gorge earth ground-bounce so L=0.08..0.18 shadows hold
       this.hemiLight = new THREE.HemisphereLight(
-        TX.oklchHex(0.86, 0.065, 224),
-        TX.oklchHex(0.46, 0.065, 128),
-        0.64
+        TX.oklchHex(0.82, 0.075, 228),
+        TX.oklchHex(0.22, 0.045, 138),
+        0.38
       );
       this.scene.add(this.hemiLight);
+
+      // Cool river-surface bounce rim light separating pin & stone silhouettes from dark backgrounds
+      this.rimLight = new THREE.DirectionalLight(TX.oklchHex(0.78, 0.085, 208), 0.34);
+      this.rimLight.position.set(8.5, 4.2, -14.0);
+      this.rimLight.castShadow = false;
+      this.scene.add(this.rimLight);
     }
 
     _initWorldAndStones() {
@@ -144,22 +163,21 @@
       this.activeStoneCollider.position.set(W.PEDESTAL_POS.x, W.PEDESTAL_POS.y + 0.45, W.PEDESTAL_POS.z);
       this.scene.add(this.activeStoneCollider);
 
-      // Polish stage sheen halo ring around active stone (non-verbal visual feedback)
+      // Polish stage sheen halo ring around active stone (dedicated regular-Mesh material!)
       const haloGeo = new THREE.TorusGeometry(0.62, 0.024, 16, 48);
       haloGeo.rotateX(Math.PI * 0.5);
-      this.polishHaloMesh = new THREE.Mesh(haloGeo, this.matLib.materials.aimPebble);
+      this.polishHaloMesh = new THREE.Mesh(haloGeo, this.matLib.materials.polishHalo);
       this.polishHaloMesh.position.set(W.PEDESTAL_POS.x, W.PEDESTAL_POS.y + 0.04, W.PEDESTAL_POS.z);
       this.polishHaloMesh.visible = false;
       this.scene.add(this.polishHaloMesh);
 
-      // Subtle onboarding orbiting pebble cue before first touch (zero text!)
-      this.affordancePebble = new THREE.Mesh(
-        new THREE.SphereGeometry(0.09, 24, 18),
-        this.matLib.materials.progressWetJade
-      );
+      // Subtle onboarding orbiting carvedjade pebble cue before first touch (zero text!)
+      const cueGeo = new THREE.IcosahedronGeometry(0.088, 2);
+      cueGeo.scale(1.12, 0.72, 0.95);
+      this.affordancePebble = new THREE.Mesh(cueGeo, this.matLib.materials.progressWetJade);
       this.scene.add(this.affordancePebble);
 
-      // Spawn the 3 candidate stones on the wooden tray (jasper, chert, amber)
+      // Spawn the 3 candidate rough stones on the carved wooden tray (scale 0.84 for bold raw cragginess)
       this.trayColliderMeshes = [];
       this.world.traySlotOffsets.forEach((slot, idx) => {
         const stone = this._createFreshStone(slot.mineral);
@@ -167,11 +185,11 @@
         const wy = 0.22 + slot.y;
         const wz = W.TRAY_POS.z + slot.z;
         stone.mesh.position.set(wx, wy, wz);
-        stone.mesh.scale.setScalar(0.72);
+        stone.mesh.scale.setScalar(TRAY_STONE_SCALE);
         this.scene.add(stone.mesh);
 
         const col = new THREE.Mesh(
-          new THREE.SphereGeometry(0.46, 14, 10),
+          new THREE.SphereGeometry(0.52, 14, 10),
           new THREE.MeshBasicMaterial({ visible: false })
         );
         col.position.set(wx, wy, wz);
@@ -200,7 +218,7 @@
       const chosen = mineralType || types[this.stoneSeedCounter % 3];
       this.activeStone = this._createFreshStone(chosen);
       this.activeStone.mesh.position.set(W.PEDESTAL_POS.x, W.PEDESTAL_POS.y + 0.46, W.PEDESTAL_POS.z);
-      this.activeStone.mesh.scale.setScalar(1.22);
+      this.activeStone.mesh.scale.setScalar(ACTIVE_STONE_SCALE);
       this.scene.add(this.activeStone.mesh);
       this.world.activeStoneShadow.visible = true;
       this._updatePolishHaloVisual();
@@ -215,7 +233,6 @@
       this.audio.playStoneSelect();
       this.hasInteracted = true;
 
-      // Move selected candidate stone onto the polishing pedestal, preserving any polish or fresh facets
       if (this.activeStone) {
         this.scene.remove(this.activeStone.mesh);
         this.activeStone.dispose();
@@ -227,7 +244,6 @@
         t: 0
       };
 
-      // Replenish the tray slot with a fresh rough natural stone so 3 stones are always lined up
       const replacement = this._createFreshStone(entry.slot.mineral);
       replacement.mesh.position.copy(entry.worldPos);
       replacement.mesh.scale.setScalar(0.01);
@@ -245,7 +261,7 @@
         this.polishHaloMesh.visible = false;
       } else if (stage === 'POLISH_CURVE') {
         this.polishHaloMesh.visible = true;
-        this.polishHaloMesh.material = this.matLib.materials.aimPebble;
+        this.polishHaloMesh.material = this.matLib.materials.polishHalo;
         this.polishHaloMesh.scale.setScalar(1.0);
       } else {
         this.polishHaloMesh.visible = true;
@@ -358,7 +374,7 @@
         const w = window.innerWidth || 1194;
         const h = window.innerHeight || 834;
         this.targetOrbitYaw = Math.max(-0.64, Math.min(0.64, this.targetOrbitYaw - (dxPx / w) * 1.9));
-        this.targetOrbitPitch = Math.max(0.24, Math.min(0.76, this.targetOrbitPitch + (dyPx / h) * 1.3));
+        this.targetOrbitPitch = Math.max(0.20, Math.min(0.62, this.targetOrbitPitch + (dyPx / h) * 1.3));
         return;
       }
 
@@ -373,7 +389,6 @@
         const crossedOntoLane = (hasLanePt && lanePt.z <= 3.78) || (e.clientY < screenH * 0.56);
 
         if (crossedOntoLane) {
-          // Aiming down the riverside bowling lane!
           this.dragState.aimingOnLane = true;
           const targetX = hasLanePt ? lanePt.x : this.pointerNdc.x * 2.2;
           const targetZ = hasLanePt ? Math.min(2.6, lanePt.z) : 0.0;
@@ -387,7 +402,6 @@
           this.dragState.aimAngleRad = aimAngle;
           this.dragState.powerNorm = powerNorm;
 
-          // Glide active stone visually onto launch sill & update 18 glowing trajectory pebbles
           this.activeStone.mesh.position.set(launchX, W.LANE_Y + P.STONE_RADIUS, P.LAUNCH_Z);
           this.activeStone.mesh.scale.setScalar(1.0);
           this.world.activeStoneShadow.visible = false;
@@ -402,18 +416,16 @@
           }, this.currentLayout.bumpers, W.AIM_PEBBLE_COUNT);
           this.world.updateAimGuide(guidePts, this.elapsedTime);
         } else {
-          // If pulled back from lane onto polishing bowl, return stone to pedestal
           if (this.dragState.aimingOnLane && workPt.z > 4.15) {
             this.dragState.aimingOnLane = false;
             this.world.hideAimGuide();
             this.activeStone.mesh.position.set(W.PEDESTAL_POS.x, W.PEDESTAL_POS.y + 0.46, W.PEDESTAL_POS.z);
-            this.activeStone.mesh.scale.setScalar(1.22);
+            this.activeStone.mesh.scale.setScalar(ACTIVE_STONE_SCALE);
             this.world.activeStoneShadow.visible = true;
             this._updatePolishHaloVisual();
           }
 
           if (!this.dragState.aimingOnLane) {
-            // Spun-carving polishing ("紡ぎ彫り") on pedestal!
             const stepDist = Math.hypot(dxPx, dyPx) / 68.0;
             if (stepDist > 0.004) {
               this.dragState.scrubDistTotal += stepDist;
@@ -473,7 +485,6 @@
       this.dragState.pointerId = null;
     }
 
-    // Launch stone onto the lane (guaranteed to roll forward every time!)
     launchThrow(throwParams) {
       if (this.gamePhase !== 'READY_TO_POLISH' || !this.activeStone) return;
 
@@ -494,7 +505,6 @@
       this.gamePhase = 'SETTLING';
       this.lastTerminalState = sim.terminalState;
 
-      // Separate fallen vs standing pins
       const fallenPins = sim.pins.filter((p) => p.state !== 'STANDING');
       const survivingPins = sim.pins.filter((p) => p.state === 'STANDING').map((p) => ({
         id: p.id,
@@ -507,10 +517,9 @@
       }
 
       if (sim.terminalState === P.STATE_STRIKE_CLEAR) {
-        // Branch 1: Goal Achieved -> All pins cleared!
         this.clearedSetsCount++;
         this.audio.playStrikeFanfare();
-        this.world.spawnSplashOrCelebration(0, 1.2, -6.2, false, 44);
+        this.world.spawnSplashOrCelebration(0, 1.35, -6.2, false, 44);
         this.world.triggerCritterReaction(0);
         this.world.updateProgressStones(Math.min(W.PROGRESS_STONE_COUNT, this.clearedSetsCount));
 
@@ -522,7 +531,6 @@
         }, 1050);
 
       } else if (sim.terminalState === P.STATE_PARTIAL_SPARE_READY) {
-        // Branch 2: Partial Hit -> Surviving pins stay standing on lane for spare follow-up throw!
         this.standingPinRecords = survivingPins;
         setTimeout(() => {
           const nextMinerals = ['chert', 'amber', 'jasper'];
@@ -531,7 +539,6 @@
         }, 780);
 
       } else {
-        // Branch 3: STATE_GUTTER_MISS -> Un-autocorrected stream miss; all pins remain untouched!
         setTimeout(() => {
           this._spawnNewActiveStone(this.activeStone ? this.activeStone.mineralType : 'jasper');
           this.gamePhase = 'READY_TO_POLISH';
@@ -548,20 +555,24 @@
         : 0;
       this.camDolly += (wantDolly - this.camDolly) * Math.min(1, dt * 3.8);
 
-      // Base lookAt shifts down-lane during throw dolly for true 3D perspective change
-      const lookX = (this.gamePhase === 'ROLLING' && this.activeSim) ? this.activeSim.stone.x * 0.28 : -0.15;
-      const lookY = 0.65 - this.camDolly * 0.15;
-      const lookZ = 0.45 - this.camDolly * 5.8;
+      // Aspect-aware 3-layer spatial framing: keeps tray & right tools inside portrait viewports
+      // while aligning foreground bench, mid-ground stone bridge & oversized pins, and far gorge waterfall/ridges/sky
+      const aspect = this.camera.aspect || 1.43;
+      const portraitPull = aspect < 1.0 ? Math.max((1.0 / Math.max(0.44, aspect) - 1.0) * 4.4, (10.2 / Math.max(0.44, aspect)) - 6.35) : 0;
 
-      const radius = 10.4 - this.camDolly * 2.6;
-      const pitch = this.orbitPitch - this.camDolly * 0.08;
+      const lookX = (this.gamePhase === 'ROLLING' && this.activeSim) ? this.activeSim.stone.x * 0.28 : -0.08;
+      const lookY = (1.04 + portraitPull * 0.085) - this.camDolly * 0.24;
+      const lookZ = 0.32 - this.camDolly * 5.9;
+
+      const radius = (11.35 + portraitPull) - this.camDolly * 3.1;
+      const pitch = this.orbitPitch - this.camDolly * 0.06;
       const yaw = this.orbitYaw;
 
       const camX = lookX + Math.sin(yaw) * Math.cos(pitch) * radius;
       const camY = lookY + Math.sin(pitch) * radius;
       const camZ = lookZ + Math.cos(yaw) * Math.cos(pitch) * radius;
 
-      this.camera.position.set(camX, Math.max(1.4, camY), camZ);
+      this.camera.position.set(camX, Math.max(1.35, camY), camZ);
       this.camera.lookAt(lookX, lookY, lookZ);
     }
 
@@ -570,23 +581,23 @@
       const dt = Math.min(0.05, this.clock.getDelta());
       this.elapsedTime += dt;
 
-      // Animate stone swap from tray to pedestal
+      // Animate stone swap from tray (0.84) to pedestal (1.22)
       if (this.stoneSwapAnim && this.activeStone) {
         this.stoneSwapAnim.t = Math.min(1, this.stoneSwapAnim.t + dt * 4.2);
         const u = this.stoneSwapAnim.t;
         const ease = 1 - Math.pow(1 - u, 3);
         this.activeStone.mesh.position.lerpVectors(this.stoneSwapAnim.from, this.stoneSwapAnim.to, ease);
         this.activeStone.mesh.position.y += Math.sin(u * Math.PI) * 0.65;
-        this.activeStone.mesh.scale.setScalar(0.72 + (1.22 - 0.72) * ease);
+        this.activeStone.mesh.scale.setScalar(TRAY_STONE_SCALE + (ACTIVE_STONE_SCALE - TRAY_STONE_SCALE) * ease);
         if (u >= 1) this.stoneSwapAnim = null;
       }
 
-      // Animate newly replenished tray stones popping in gently
+      // Animate newly replenished tray stones popping in to 0.84 scale
       for (let i = 0; i < this.trayStones.length; i++) {
         const ts = this.trayStones[i];
         if (ts.growT !== undefined && ts.growT < 1) {
           ts.growT = Math.min(1, ts.growT + dt * 3.5);
-          ts.stone.mesh.scale.setScalar(0.72 * ts.growT);
+          ts.stone.mesh.scale.setScalar(TRAY_STONE_SCALE * ts.growT);
         }
       }
 
@@ -599,6 +610,7 @@
           W.PEDESTAL_POS.y + 0.56 + Math.sin(a * 2) * 0.06,
           W.PEDESTAL_POS.z + Math.sin(a) * 0.68
         );
+        this.affordancePebble.rotation.y = -a;
       } else {
         this.affordancePebble.visible = false;
       }
@@ -625,7 +637,6 @@
           if (this.activeSim.finished) break;
         }
 
-        // Sync active stone 3D position & rolling spin
         const st = this.activeSim.stone;
         if (this.activeStone) {
           this.activeStone.mesh.position.set(st.x, W.LANE_Y + P.STONE_RADIUS + st.y, st.z);
@@ -633,7 +644,6 @@
           this.activeStone.mesh.rotation.z -= st.vx * dt * 1.6;
         }
 
-        // Sync active pin 3D transforms
         this.world.syncPinsFromSimulation(this.activeSim.pins);
 
         if (this.activeSim.finished) {
@@ -658,7 +668,8 @@
   // ==========================================================================
   // Deterministic Anti-Mock Interactive Verification Function
   // Verifies:
-  // (a) Real 72x64 vertex displacement attenuation across polishing inputs
+  // (a) Real 72x64 vertex displacement attenuation & wet-gloss PBR roughness
+  //     evolution (0.92 -> 0.05) across concrete polishing inputs
   // (b) 3 concrete input tuples -> 3 mutually exclusive terminal state IDs
   //     including goal state (STATE_STRIKE_CLEAR), partial follow-up state
   //     (STATE_PARTIAL_SPARE_READY), and un-autocorrected failure state
@@ -739,66 +750,72 @@
 })(window);
 
 /* ============================================================================
-   【完了条件1：全マテリアルと使用マップ（map / bumpMap / roughnessMap）対応表】
+   【完了条件1：全マテリアルと使用マップ（map / bumpMap / roughnessMap）対応表 (v2 PBR)】
    ----------------------------------------------------------------------------
-   Material Name             | Target Mesh / Surface                         | map             | bumpMap         | roughnessMap    | roughness     | metalness
-   --------------------------|-----------------------------------------------|-----------------|-----------------|-----------------|---------------|----------
-   mat_cobble_ground         | 川原地面・川底・遠景丘裾 (1024x1024)          | cobbleGround    | cobbleGround    | cobbleGround    | 0.84          | 0.02
-   mat_slate_lane            | 川原の板石ボーリングレーン・発射敷居 (1024)   | slateLane       | slateLane       | slateLane       | 0.42          | 0.05
-   mat_main_stone_jasper     | 主役の自然石・赤茶碧玉 (72x64実頂点変位+512)  | jasperStone     | jasperStone     | jasperStone     | 0.86 -> 0.08  | 0.03
-   mat_main_stone_chert      | 主役の自然石・青灰珪岩 (72x64実頂点変位+512)  | chertStone      | chertStone      | chertStone      | 0.86 -> 0.08  | 0.03
-   mat_main_stone_amber      | 主役の自然石・白黄琥珀石 (72x64実頂点変位+512)| amberStone      | amberStone      | amberStone      | 0.86 -> 0.08  | 0.03
-   mat_bumper_rock           | 第2・3段階レーン上の丸石バンパー岩 (512)      | bumperStone     | bumperStone     | bumperStone     | 0.28          | 0.05
-   mat_river_pebbles         | 川原と川底の小石群 InstancedMesh (512)        | bumperStone     | bumperStone     | bumperStone     | 0.36          | 0.04
-   mat_progress_dry          | 未達成セットの乾いた川石マーカー (512)        | bumperStone     | bumperStone     | bumperStone     | 0.85          | 0.02
-   mat_progress_wet_jade     | 達成セットの濡れた翡翠石マーカー (512)        | jadeStone       | jadeStone       | jadeStone       | 0.08          | 0.06
-   mat_aim_pebble            | 投球ドラッグ中の軌道ガイド小石 (512)          | amberStone      | amberStone      | amberStone      | 0.18          | 0.05
-   mat_pedestal_bark         | 磨き切り株台・丸太囲い杭・進行杭 (512)        | darkBark        | darkBark        | darkBark        | 0.78          | 0.02
-   mat_bowl_oak              | 挽き物の粉受け木鉢・石置き木トレー (512)      | warmOak         | warmOak         | warmOak         | 0.56          | 0.03
-   mat_pin_body              | 木彫りピン胴体（レーン＆ピンの山）(512)       | pinMaple        | pinMaple        | pinMaple        | 0.48          | 0.03
-   mat_pin_acorn_cap         | 木彫りピンのどんぐり帽子 (512)                | acornCap        | acornCap        | acornCap        | 0.62          | 0.03
-   mat_pin_collar            | 木彫りピンの朱塗り首帯 (512)                  | crimsonCollar   | crimsonCollar   | crimsonCollar   | 0.40          | 0.04
-   mat_linen_pad             | 磨き台と石トレーの麻布クッション (512)        | wovenCloth      | wovenCloth      | wovenCloth      | 0.90          | 0.00
-   mat_bronze_band           | 磨き台と集積囲いの真鍮金具リング (512)        | brushedMetal    | brushedMetal    | brushedMetal    | 0.26          | 0.88
-   mat_grass_bank            | 川岸の草苔土手・遠景丘 (512)                  | grassMoss       | grassMoss       | grassMoss       | 0.82          | 0.02
-   mat_grass_tufts           | 川岸の草束 InstancedMesh (512)                | grassMoss       | grassMoss       | grassMoss       | 0.76          | 0.02
-   mat_water_stream          | 左右ガター小川の水面 (512)                    | waterRipple     | waterRipple     | waterRipple     | 0.07          | 0.14
-   mat_powder_mound          | 受け皿に積もる多層石粉の砂山メッシュ (512)    | powderStrata    | powderStrata    | powderStrata    | 0.92          | 0.01
-   mat_powder_particles      | 磨いてこぼれる色付き石粉粒子 (512)            | powderStrata    | powderStrata    | powderStrata    | 0.88          | 0.02
-   mat_frog_body             | 左岸ガター反応役のカエル木彫り人形 (512)      | frogClay        | frogClay        | frogClay        | 0.44          | 0.03
-   mat_bird_body             | 右岸ガター反応役の小鳥木彫り人形 (512)        | birdClay        | birdClay        | birdClay        | 0.44          | 0.03
-   mat_critter_accent        | カエル・小鳥の目と腹細工 (512)                | creamAccent     | creamAccent     | creamAccent     | 0.35          | 0.04
-   mat_celebration_petal     | ストライク＆水しぶき演出の花びら・水粒 (512)  | petalCraft      | petalCraft      | petalCraft      | 0.32          | 0.04
-   mat_ao_contact_shadow     | 全接地物の放射グラデーション接触影デカール    | aoShadowTex     | (decal)         | (decal)         | N/A (Basic)   | N/A
-   mat_sky_dome              | 空グラデーション天球ドーム                    | skyGradientTex  | (sky)           | (sky)           | N/A (Basic)   | N/A
+   Material Name               | Target Mesh / Surface                                   | map             | bumpMap         | roughnessMap    | roughness     | metalness
+   ----------------------------|---------------------------------------------------------|-----------------|-----------------|-----------------|---------------|----------
+   mat_cobble_ground           | 河床玉石・水際砂礫州一体地形 (1024x1024, 128x128頂点色) | cobbleGround    | cobbleGround    | cobbleGround    | 0.78          | 0.02
+   mat_wet_mud_bank            | 水際浸食段差・濡れ川土カットバンク (512)                | wetMudBank      | wetMudBank      | wetMudBank      | 0.42          | 0.02
+   mat_grass_bank              | 川岸の野草・深苔・腐植土段丘 (1024x1024)                | grassMoss       | grassMoss       | grassMoss       | 0.82          | 0.01
+   mat_water_stream            | 深さ吸収グラデーション渓流水面 (1024x1024, 96x96頂点色) | waterRipple     | waterRipple     | waterRipple     | 0.06          | 0.10
+   mat_slate_lane              | 大判切石18段の石橋ボウリングレーン (1024, 正規化UV)     | slateLane       | slateLane       | slateLane       | 0.44          | 0.04
+   mat_basalt_masonry          | 石橋縁石12本・アーチ桁・石積み橋脚10本・台座岩脚 (512)  | basaltStone     | basaltStone     | basaltStone     | 0.66          | 0.03
+   mat_main_stone_jasper       | 主役の自然石・赤碧玉 (72x64実頂点変位+濡れ色深化)       | jasperStone     | jasperStone     | jasperStone     | 0.92 -> 0.05  | 0.01->0.06
+   mat_main_stone_chert        | 主役の自然石・青珪岩 (72x64実頂点変位+濡れ色深化)       | chertStone      | chertStone      | chertStone      | 0.92 -> 0.05  | 0.01->0.06
+   mat_main_stone_amber        | 主役の自然石・琥珀瑪瑙 (72x64実頂点変位+内部透け発光)   | amberStone      | amberStone      | amberStone      | 0.92 -> 0.05  | 0.01->0.06
+   mat_workbench_plank         | 樹皮耳付き古材一枚板の職人作業台 (1024x1024)            | weatheredPlank  | weatheredPlank  | weatheredPlank  | 0.58          | 0.02
+   mat_whetstone_coarse        | 作業台右の青灰砂岩質・荒砥石 (512)                      | whetstoneCoarse | whetstoneCoarse | whetstoneCoarse | 0.88          | 0.01
+   mat_whetstone_fine          | 赤研ぎ汁跡付きの黄土仕上砥石 (512)                      | whetstoneFine   | whetstoneFine   | whetstoneFine   | 0.30          | 0.02
+   mat_ceramic_pot             | 藍緑釉薬の水入れ陶甕 (512)                              | ceramicPot      | ceramicPot      | ceramicPot      | 0.14          | 0.06
+   mat_showcase_jasper         | 右側見本台の鏡面仕上げ赤碧玉見本石 (512)                | jasperStone     | jasperStone     | jasperStone     | 0.05          | 0.05
+   mat_showcase_jade           | 右側見本台の鏡面仕上げ翡翠見本石 (512)                  | jadeStone       | jadeStone       | jadeStone       | 0.05          | 0.06
+   mat_pin_body_(5 variants)   | 1.38m大型ピン胴体 5樹種蝋引き木肌 (白樺/楓/桜/欅/タモ)  | pinBirch..Ash   | pinBirch..Ash   | pinBirch..Ash   | 0.31..0.34    | 0.02
+   mat_pin_collar_(3 variants) | 大型ピン首帯 3色漆 (茜朱/山吹金/藍緑)                   | crimson..indigo | crimson..indigo | crimson..indigo | 0.28..0.30    | 0.04..0.06
+   mat_pin_cap_(3 variants)    | 大型ピンの菱形ウロコ殻斗どんぐり帽子 (512専用凹凸)      | acornCap        | acornCap        | acornCap        | 0.76..0.80    | 0.02
+   mat_pin_*_inst (3 sets)     | 集積囲いピンの山 InstancedMesh専用分離マテリアル (140)  | pinNeutral/Cap  | pinNeutral/Cap  | pinNeutral/Cap  | 0.30..0.78    | 0.02..0.04
+   mat_charred_backstop        | ピンデッキ背後1.55m暗色焼杉バックストップ・見本台 (512) | charredTimber   | charredTimber   | charredTimber   | 0.74          | 0.02
+   mat_frog_skin / belly       | 左岸スイレン入り江カエルの湿潤両生類皮膚・鳴嚢 (512)    | frogSkin/cream  | frogSkin/cream  | frogSkin/cream  | 0.16 / 0.28   | 0.03
+   mat_bird_plumage / breast   | 右岸流木止まり木小鳥のマット瑠璃羽毛・橙胸毛 (512)      | birdFeather     | birdFeather     | birdFeather     | 0.84 / 0.86   | 0.01
+   mat_river_*_inst (3 tiers)  | 川原岩石群 InstancedMesh (大岩48 + 中礫320 + 細礫360)   | basalt/bumper   | basalt/bumper   | basalt/bumper   | 0.34..0.56    | 0.03
+   mat_grass/reed/broadleaf    | 岸辺植生群 InstancedMesh (野草420+アシ140+広葉シダ90)   | grass/foliage   | grass/foliage   | grass/foliage   | 0.52..0.72    | 0.01
+   mat_tree_bark / canopy      | 渓谷樹木20本・流木止まり木の樹皮と2トーン葉塊 (512)     | darkBark/leaf   | darkBark/leaf   | darkBark/leaf   | 0.84 / 0.58   | 0.01
+   mat_mountain_near/mid/far   | 上流3層リッジ変位山並み (z=-30, -45, -62m 空気遠近)     | grassMoss       | grassMoss       | grassMoss       | 0.90..0.95    | 0.00
+   mat_powder_mound/particles  | 初期堆積跡付き多層石粉砂山＆1,800粒色付き石粉粒子 (512) | powderStrata    | powderStrata    | powderStrata    | 0.92 / 0.86   | 0.01
+   mat_foam_wake / waterfall   | 橋脚・岩周りのV字白泡ウェイク36個＆上流石堰の小滝水流   | foamWakeTex     | (alpha ribbon)  | (alpha ribbon)  | N/A (Basic)   | N/A
+   mat_ao_contact_shadow       | 2段高濃度コア接地影デカール (中心alpha 0.86)            | aoShadowTex     | (decal)         | (decal)         | N/A (Basic)   | N/A
+   mat_sky_dome                | 朝陽サン・グロー＆立体積雲・巻雲天球ドーム (1024x512)   | skyGradientTex  | (2D cloud sky)  | (2D cloud sky)  | N/A (Basic)   | N/A
 
-   【完了条件2：紡ぎ彫り法ジオメトリ分割数・InstancedMesh 指定本数記録】
-   - 主役の自然石・候補石ジオメトリ：SphereGeometry(0.43, 72, 64) [幅72分割×高さ64分割、計4,745頂点の実頂点変位]
-   - 1ストロークあたりの石粉発生量：4〜8粒（核の指示文通り）
-   - 段階とピン配置本数：第1段階 6本×3セット(18本) / 第2段階 10本×3セット(30本)+バンパー岩1〜2個 / 第3段階 15本×3セット(45本) [計9セット・93本＋エンドレス]
+   【完了条件2：紡ぎ彫り法ジオメトリ分割数・v2造形＆InstancedMesh指定本数記録】
+   - 主役の自然石・候補石ジオメトリ：SphereGeometry(0.43, 72, 64) [幅72分割×高さ64分割、計4,745頂点の実頂点変位、候補石スケール0.84]
+   - 河床・両岸一体地形：PlaneGeometry(120, 120, 128, 128) [深み水底 y=-0.68m、蛇行砂礫州、浸食カットバンク、草苔段丘]
+   - 渓流水面：PlaneGeometry(38, 52, 96, 96) [深さ吸収頂点カラー＋1024x1024異方性流線波＋上流石堰 z=-18m 岩14個＆小滝]
+   - 石橋レーン：正規化UV大判切石18段、2.4m目盛り玄武岩縁石12本、石積み橋脚10本（5対）、3ゾーン色変化、暗色バックストップ幕(高1.55m)
+   - 大型どんぐりピン：基準高 1.38m (1.30〜1.46m)、最大胴半径 0.248m、Lathe 36分割×3体型×5木肌×3首帯色×帽子傾き個体差
+   - 手前職人作業台：耳付き古材一枚板(厚0.22m)+岩脚4基、初期石粉45粒+3色堆積跡、鏡面見本石2個、荒砥・仕上砥、水甕・竹柄杓・刷毛・手拭い
    - InstancedMesh 本数一覧：
-     1. powderParticlesMesh（磨き粉の落下・堆積粒子）：1,800 粒
-     2. riverPebblesMesh（川原・川底の小石群）      ：420 個
-     3. grassTuftsMesh（川岸の風に揺れる草束）      ：260 株
-     4. accBodyMesh / accCollarMesh / accCapMesh（倒したピンの山 3層組）：140 本枠（9セット完走で93本蓄積）
-     5. celebrationPetalsMesh（花びら・水滴演出粒） ：120 枚
-     6. aimGuidePebblesMesh（投球軌道ガイド小石）   ：18 個
+     1. powderParticlesMesh（磨き粉の落下・堆積粒子、初期45粒配置済）：1,800 粒
+     2. riverBouldersMesh / riverCobblesMesh / riverGravelMesh（3階層変位岩石）：48 + 320 + 360 = 728 個
+     3. grassTuftsMesh / reedClustersMesh / broadleafPlantsMesh（3種群生植生）：420 + 140 + 90 = 650 株
+     4. accBodyMesh / accCollarMesh / accCapMesh（倒したピンの山 3層組・木肌個体差付）：140 本枠
+     5. celebrationPetalsMesh（花びら・水滴演出粒）：120 枚
+     6. foamWakeMesh（橋脚・岩周りのV字白泡ウェイク）：36 個
+     7. aimGuidePebblesMesh（投球軌道ガイド小石）：18 個
 
    【完了条件3：有効入力範囲内の3つの具体的入力値・発火条件式・到達状態ID・構造変化の対応関係】
-   (window.__verifyInteractiveStates() にて自動検証可能)
+   (window.__verifyInteractiveStates() にて自動検証可能: allPassed === true)
    1. 入力値1（低磨き＋左端向き投球）：
       - 具体的入力値：{ strokes: 1, curveBias: 0.0, aimAngleRad: -0.46, launchX: 0.0 }
       - 発火条件式  ：Math.abs(stone.x) > 1.55 (LANE_HALF_WIDTH) && sim.knockedCount === 0
       - 到達状態ID  ：STATE_GUTTER_MISS（自動補正なしの目標不成立・脇それ小川落下状態）
-      - 構造変化    ：ピンへの吸い寄せ補正を行わず左小川へ転落。レーン上の6本は1本も減らず無傷で維持され、ピンの山も増加しない。左小川に水しぶきが発生し左岸のカエルが驚きジャンプ状態へ遷移、同一6本配置への再挑戦投球が可能になる。
+      - 構造変化    ：ピンへの吸い寄せ補正を行わず左小川へ転落。レーン上の6本は1本も減らず無傷で維持され、ピンの山も増加しない。左小川に水しぶきが発生しスイレン入り江のカエルが驚きジャンプ状態へ遷移、同一6本配置への再挑戦投球が可能になる。
    2. 入力値2（中磨き非対称カーブ＋右翼狙い投球）：
       - 具体的入力値：{ strokes: 9, curveBias: 0.65, aimAngleRad: 0.06, launchX: 0.0 }
       - 発火条件式  ：sim.knockedCount > 0 && sim.standingRemaining > 0 (knockedCount === 3, standingRemaining === 3)
       - 到達状態ID  ：STATE_PARTIAL_SPARE_READY（一部ヒット・残りピン追投状態）
-      - 構造変化    ：石が右へ弧を描いて右翼ピン群に衝突し3段階玉突き連鎖で右3本のみ転倒。倒れた3本だけが丸太囲いの「倒したピンの山」へ移動して積み上がり、左側の残り3本はレーン上に立ったまま残存。セットはリセットされず残り3本を狙うスペア追投モードへ遷移する。
+      - 構造変化    ：石が右へ弧を描いて右翼ピン群に衝突し3段階玉突き連鎖で右3本のみ転倒。倒れた3本だけが丸太囲いの「倒したピンの山」へ個別の木肌色を保ったまま移動して積み上がり、左側の残り3本はレーン上に立ったまま残存。セットはリセットされず残り3本を狙うスペア追投モードへ遷移する。
    3. 入力値3（高磨きつるつる球＋中央正面投球）：
       - 具体的入力値：{ strokes: 17, curveBias: 0.0, aimAngleRad: 0.0, launchX: 0.0 }
       - 発火条件式  ：sim.standingRemaining === 0 && sim.pins.length > 0 (knockedCount === 6, maxChainDepth === 3)
       - 到達状態ID  ：STATE_STRIKE_CLEAR（全ピン一掃・目標成立状態）
-      - 構造変化    ：高質量直進石が正面から貫き、石→先頭ピン→中列ピン→後列ピンの3段階ドミノ衝突連鎖で全6本が一掃されて「倒したピンの山」へ合流。祝福の花びらが舞い、左岸の進行石マーカーが乾いた石から濡れた翡翠石へ変化し、次セットの新規ピン配置が構築される。
+      - 構造変化    ：高質量直進鏡面石が正面から貫き、石→先頭ピン→中列ピン→後列ピンの3段階ドミノ衝突連鎖で全6本が一掃されて「倒したピンの山」へ合流。祝福の花びらが舞い、左岸石積みの進行石マーカーが乾いた石から濡れた翡翠石へ変化し、次セットの新規ピン配置が構築される。
 ============================================================================ */
