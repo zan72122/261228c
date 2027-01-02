@@ -12,7 +12,7 @@ html, body {
   width: 100vw;
   height: 100vh;
   overflow: hidden;
-  background: #4e7388;
+  background: #2a4452;
   touch-action: none;
 }
 
@@ -46,20 +46,20 @@ html, body {
   height: 56px;
   border-radius: 50%;
   border: 2.5px solid rgba(255, 248, 232, 0.72);
-  background: rgba(42, 62, 54, 0.56);
+  background: rgba(34, 52, 46, 0.62);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(18, 30, 26, 0.34);
+  box-shadow: 0 6px 18px rgba(10, 18, 16, 0.42);
   transition: transform 0.16s ease, background 0.2s ease;
   touch-action: manipulation;
 }
 
 #mute-btn:hover {
-  background: rgba(54, 80, 68, 0.72);
+  background: rgba(48, 74, 64, 0.76);
 }
 
 #mute-btn:active {
