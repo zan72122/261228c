@@ -1,6 +1,7 @@
 // ============================================================================
 // Main 3D Application Controller, PerspectiveCamera Parallax Orbit,
-// Forgiving Tap & Drag-Sweep Raycaster, and Deterministic Interactive Verification
+// 3-Point Twilight Moonlight & Rim Lighting, Forgiving Tap & Drag-Sweep Raycaster,
+// and Deterministic Interactive State & Propagation Verification
 // ============================================================================
 (function () {
   'use strict';
@@ -16,26 +17,28 @@
     const container = document.getElementById('game-container');
     if (!container) return;
 
-    // 1. WebGLRenderer with ACESFilmicToneMapping (exposure 1.08) & 2048 PCFSoftShadowMap
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // 1. WebGLRenderer with ACESFilmicToneMapping (calibrated exposure 0.94) & 2048 PCFSoftShadowMap
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.94;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
-    // 2. Scene, FogExp2 & PMREMGenerator + RoomEnvironment
+    // 2. Scene, Calibrated Atmospheric FogExp2 & Nighttime PMREM Environment
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(PALETTE.fogColor, 0.023);
+    scene.fog = new THREE.FogExp2(PALETTE.fogColor, 0.0135);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     pmremGenerator.compileEquirectangularShader();
     const envScene = new window.GameTextures.RoomEnvironment();
     const envRT = pmremGenerator.fromScene(envScene, 0.04);
     scene.environment = envRT.texture;
+    pmremGenerator.dispose();
+    renderer.setRenderTarget(null);
 
     // 3. True 3D PerspectiveCamera (Dynamic Orbit + Parallax Shift on Interaction)
     const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 120);
@@ -69,23 +72,29 @@
     }
     updateCameraTransform(1.0);
 
-    // 4. Lighting (2048 DirectionalLight Shadow + Hemisphere Ambient Fill)
-    const hemiLight = new THREE.HemisphereLight(0x9ec0ff, 0x1e352f, 0.58);
+    // 4. 3-Point Waterside Night Lighting (Restrained Hemisphere + Oblique Moonlight Key + Back Rim)
+    const hemiLight = new THREE.HemisphereLight(0x587bb4, 0x08110e, 0.26);
     scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(PALETTE.moonLight, 1.32);
-    dirLight.position.set(6.5, 13.5, 8.5);
+    const dirLight = new THREE.DirectionalLight(PALETTE.moonLight, 1.18);
+    dirLight.position.set(-8.2, 11.2, 3.6);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.set(2048, 2048);
     dirLight.shadow.camera.near = 1.0;
-    dirLight.shadow.camera.far = 36.0;
-    dirLight.shadow.camera.left = -10.5;
-    dirLight.shadow.camera.right = 10.5;
-    dirLight.shadow.camera.top = 7.5;
-    dirLight.shadow.camera.bottom = -7.5;
-    dirLight.shadow.bias = -0.0005;
-    dirLight.shadow.radius = 2.5;
+    dirLight.shadow.camera.far = 34.0;
+    dirLight.shadow.camera.left = -11.5;
+    dirLight.shadow.camera.right = 11.5;
+    dirLight.shadow.camera.top = 8.5;
+    dirLight.shadow.camera.bottom = -8.5;
+    dirLight.shadow.bias = -0.00035;
+    dirLight.shadow.normalBias = 0.018;
+    dirLight.shadow.radius = 2.0;
     scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x7faeff, 0.40);
+    rimLight.position.set(1.5, 4.8, -11.0);
+    rimLight.castShadow = false;
+    scene.add(rimLight);
 
     // 5. Build Procedural Textures, Pond Stage, 5 Choir Frogs, Audio & Mechanism Physics
     const textures = window.GameTextures.createAllTextures();
@@ -316,7 +325,6 @@
       const w = Math.max(1, window.innerWidth);
       const h = Math.max(1, window.innerHeight);
       camera.aspect = w / h;
-      // Adapt camera distance smoothly so all 5 frogs fit comfortably on portrait & landscape alike
       const baseDist = w < h ? 18.2 : (w / h < 1.35 ? 15.2 : 13.6);
       camState.targetDistance = baseDist;
       camera.updateProjectionMatrix();
@@ -328,10 +336,9 @@
 
     // 9. Main Animation Loop
     let prevTime = performance.now() * 0.001;
-    let rafId = null;
 
     function animate() {
-      rafId = requestAnimationFrame(animate);
+      requestAnimationFrame(animate);
       const now = performance.now() * 0.001;
       const dt = Math.min(0.05, Math.max(0.001, now - prevTime));
       prevTime = now;
@@ -393,6 +400,19 @@
 
       const results = {};
 
+      // Verify all 5 frogs are unobstructed and directly raycast-hittable from standard camera
+      mechanism.resetAllFrogs();
+      pond.update(0.1, 0.016);
+      frogsApi.updateFrogsVisuals(0.1, 0.016);
+      let allFiveFrogsRaycastOk = true;
+      for (let fid = 0; fid < SPEC_COUNTS.FROG_COUNT; fid++) {
+        const pNdc = projectFrogToNdc(fid);
+        const picked = pickFrogAtNdc(pNdc.x, pNdc.y);
+        if (!picked || picked.frogId !== fid) {
+          allFiveFrogsRaycastOk = false;
+        }
+      }
+
       // ----------------------------------------------------------------------
       // Case 1 (Single Tap Close + Short Wait + Single Tap Open -> STATE_SOLO_SCAT_RELEASE)
       // ----------------------------------------------------------------------
@@ -401,7 +421,7 @@
       const ndcF2 = projectFrogToNdc(2);
       handlePointerDownNdc(ndcF2.x, ndcF2.y, 600, 420);
       handlePointerUp();
-      stepDeterministicSim(1.2); // Stage 1-2 puff without neighbor chain shove
+      stepDeterministicSim(1.2);
       const ndcF2Open = projectFrogToNdc(2);
       handlePointerDownNdc(ndcF2Open.x, ndcF2Open.y, 600, 420);
       handlePointerUp();
@@ -429,13 +449,11 @@
       handlePointerMoveNdc(p2.x, p2.y, 600, 420);
       handlePointerUp();
 
-      // Advance 4.2s so Frogs 1 & 2 inflate into Stage 3 (>1.02) and shove Frog 2 -> Frog 3 -> Frog 4!
       stepDeterministicSim(3.5);
       const chainDepthBeforeRelease = mechanism.state.maxChainShoveDepth;
       const frog3DisplacedX = Number((frogsApi.frogs[3].posX - frogsApi.frogs[3].profile.anchorX).toFixed(3));
       const frog4DisplacedX = Number((frogsApi.frogs[4].posX - frogsApi.frogs[4].profile.anchorX).toFixed(3));
 
-      // Drag sweep across Frogs 1 -> 2 to release in a wave!
       const r1 = projectFrogToNdc(1);
       const r2 = projectFrogToNdc(2);
       handlePointerDownNdc(r1.x, r1.y, 420, 420);
@@ -464,9 +482,7 @@
       const ndcF3 = projectFrogToNdc(3);
       handlePointerDownNdc(ndcF3.x, ndcF3.y, 760, 420);
       handlePointerUp();
-      // Hold closed 6.4s without opening -> exceeds MAX_CHEEK_RADIUS (1.68) -> uncorks & tumbles!
       stepDeterministicSim(6.8);
-      // Step another 4.0s to prove ZERO automatic self-correction!
       stepDeterministicSim(4.0);
 
       results.case3_overloadTumble = {
@@ -482,6 +498,7 @@
       };
 
       const passed =
+        allFiveFrogsRaycastOk &&
         results.case1_soloRelease.arrivalStateId === ARRIVAL_STATES.SOLO_SCAT_RELEASE &&
         results.case2_ensembleWaveSymphony.arrivalStateId === ARRIVAL_STATES.ENSEMBLE_WAVE_SYMPHONY &&
         results.case2_ensembleWaveSymphony.structuralDiff.lotusBloomVisible === true &&
@@ -495,7 +512,9 @@
 
       // Restore clean initial state for live user play
       mechanism.resetAllFrogs();
+      pond.update(0.2, 0.016);
       frogsApi.updateFrogsVisuals(0.2, 0.016);
+      camState.lookX = camState.targetLookX = 0;
       onResize();
       updateCameraTransform(1.0);
       renderer.render(scene, camera);
@@ -503,6 +522,7 @@
 
       return {
         passed: passed,
+        allFiveFrogsRaycastOk: allFiveFrogsRaycastOk,
         specCounts: SPEC_COUNTS,
         mechanismConfig: MECHANISM_CONFIG,
         results: results
@@ -512,6 +532,8 @@
     window.__gameDebug = {
       scene: scene,
       camera: camera,
+      renderer: renderer,
+      pond: pond,
       frogs: frogsApi.frogs,
       mechanism: mechanism
     };
