@@ -1,11 +1,14 @@
 // ============================================================================
 // js/stone_carving.js
-// 「紡ぎ彫り法」 (Spun-Carving Vertex Displacement Principle):
+// 「紡ぎ彫り法」 (Spun-Carving Vertex Displacement Principle - v2 Deep PBR):
 // Stones are built from high-subdivision SphereGeometry (72 x 64 segments >= 64)
 // sculpted via real 3D vertex displacement (faceted mineral planes + ridged
 // spherical bands). Polishing physically attenuates vertex displacement
 // amplitude, shifts hemisphere asymmetry (center-of-mass curve bias), recomputes
-// seamless vertex normals, and lowers material roughness for wet river gloss.
+// seamless vertex normals, and transitions from dry powdery matte fracture
+// (roughness 0.92, envMapIntensity 0.15) to deep wet mirror river-gloss
+// (roughness 0.05, envMapIntensity 1.95) with wet-stone chroma deepening and
+// translucent amber subsurface glow.
 // ============================================================================
 (function (global) {
   'use strict';
@@ -20,24 +23,25 @@
   const CURVE_MIN_STROKES = 6;
   const SMOOTH_MIN_STROKES = 15;
 
+  // Dry chalky fracture tint (L+0.06, muted C) -> Deep wet saturated mineral tint (L-0.10, C*1.25)
   const MINERAL_DEFS = {
     jasper: {
       type: 'jasper',
-      powderHex: 0xc95f3c,
-      wetTintHex: 0xb84c2b,
-      dryTintHex: 0xd98468
+      powderHex: 0xc95432,
+      dryTintHex: 0xe6a896,
+      wetTintHex: 0x9e3218
     },
     chert: {
       type: 'chert',
-      powderHex: 0x5c829e,
-      wetTintHex: 0x3e6888,
-      dryTintHex: 0x86a3b8
+      powderHex: 0x567f9c,
+      dryTintHex: 0xa6bccb,
+      wetTintHex: 0x285374
     },
     amber: {
       type: 'amber',
-      powderHex: 0xdba844,
-      wetTintHex: 0xc99226,
-      dryTintHex: 0xe8c578
+      powderHex: 0xdca43c,
+      dryTintHex: 0xf0d7a2,
+      wetTintHex: 0xb87612
     }
   };
 
@@ -55,9 +59,9 @@
     const rng = makeStonePrng(seed);
     const disp = new Float32Array(vertCount);
 
-    // 12 polyhedral cleavage planes for natural angular river cobble corners
+    // 14 polyhedral cleavage planes for natural angular river cobble corners
     const planes = [];
-    for (let k = 0; k < 12; k++) {
+    for (let k = 0; k < 14; k++) {
       const theta = rng() * Math.PI * 2;
       const z = rng() * 2 - 1;
       const r = Math.sqrt(Math.max(0, 1 - z * z));
@@ -65,8 +69,8 @@
         nx: r * Math.cos(theta),
         ny: z * 0.85,
         nz: r * Math.sin(theta),
-        cut: 0.56 + rng() * 0.20,
-        weight: 0.16 + rng() * 0.12
+        cut: 0.54 + rng() * 0.21,
+        weight: 0.16 + rng() * 0.13
       });
     }
 
@@ -74,17 +78,17 @@
     const freqs = [];
     for (let j = 0; j < 5; j++) {
       freqs.push({
-        fx: (rng() - 0.5) * 7.5,
-        fy: (rng() - 0.5) * 7.5,
-        fz: (rng() - 0.5) * 7.5,
+        fx: (rng() - 0.5) * 7.8,
+        fy: (rng() - 0.5) * 7.8,
+        fz: (rng() - 0.5) * 7.8,
         phase: rng() * Math.PI * 2,
-        amp: 0.065 / (1 + j * 0.35)
+        amp: 0.068 / (1 + j * 0.35)
       });
     }
     const latheFreq = 4 + Math.floor(rng() * 4);
     const lathePhase = rng() * Math.PI * 2;
-    const squashY = 0.86 + rng() * 0.14;
-    const stretchX = 0.94 + rng() * 0.16;
+    const squashY = 0.84 + rng() * 0.15;
+    const stretchX = 0.93 + rng() * 0.17;
 
     for (let i = 0; i < vertCount; i++) {
       const ux = unitDirs[i * 3];
@@ -97,12 +101,10 @@
         const p = planes[k];
         const dot = ux * p.nx + uy * p.ny + uz * p.nz;
         if (dot > p.cut) {
-          // Flat rock cleavage cut
-          facetOffset -= (dot - p.cut) * p.weight * 1.65;
+          facetOffset -= (dot - p.cut) * p.weight * 1.72;
         } else if (dot > p.cut - 0.18) {
-          // Raised craggy ridge rim around facet
           const rim = 1 - Math.abs(dot - (p.cut - 0.09)) / 0.09;
-          facetOffset += rim * p.weight * 0.42;
+          facetOffset += rim * p.weight * 0.45;
         }
       }
 
@@ -115,14 +117,14 @@
       }
 
       // Spun-carving circumferential tool grooves (紡ぎ彫り条痕)
-      const spunGroove = Math.sin(uy * latheFreq * Math.PI + lathePhase + ux * 1.4) * 0.032;
+      const spunGroove = Math.sin(uy * latheFreq * Math.PI + lathePhase + ux * 1.4) * 0.034;
 
       // Natural cobble proportions bias (returns to 0 when fully polished into sphere)
       const ellipDelta =
-        (stretchX - 1) * (ux * ux - 0.33) * 0.45 +
-        (squashY - 1) * (uy * uy - 0.33) * 0.55;
+        (stretchX - 1) * (ux * ux - 0.33) * 0.48 +
+        (squashY - 1) * (uy * uy - 0.33) * 0.58;
 
-      disp[i] = Math.max(-0.28, Math.min(0.32, facetOffset + ridge + spunGroove + ellipDelta));
+      disp[i] = Math.max(-0.29, Math.min(0.33, facetOffset + ridge + spunGroove + ellipDelta));
     }
 
     return disp;
@@ -186,7 +188,6 @@
         this.rightPolish += dragDistNorm * 1.35;
         this.leftPolish += dragDistNorm * 0.45;
       } else {
-        // Even center drags create a gentle natural spin bias based on swipe sign
         if (spinDeltaX >= 0) {
           this.rightPolish += dragDistNorm * 1.15;
           this.leftPolish += dragDistNorm * 0.65;
@@ -231,13 +232,11 @@
     _recomputeCurveBias() {
       const stage = this.getStage();
       if (stage === 'POLISH_SMOOTH') {
-        // Fully polished round sphere rolls dead straight
         const fade = Math.max(0, 1 - (this.strokes - SMOOTH_MIN_STROKES) * 0.45);
         this.curveBias *= fade * 0.12;
       } else if (stage === 'POLISH_CURVE') {
         const total = this.leftPolish + this.rightPolish + 0.001;
         let diff = (this.rightPolish - this.leftPolish) / total;
-        // Guarantee a clear curve feel in Stage B ("少し磨いて曲がって転がる")
         if (Math.abs(diff) < 0.35) {
           diff = (diff >= 0 ? 1 : -1) * 0.58;
         }
@@ -251,11 +250,9 @@
       const posAttr = this.geometry.attributes.position;
       const arr = posAttr.array;
 
-      // Global polish ratio [0..1] reaching ~0.97 at 16 strokes
       const globalP = Math.min(1, this.polishAccumulator / 16.0);
       const baseAmp = Math.pow(1 - globalP, 1.42);
 
-      // Hemisphere asymmetry active during partial polishing (6..14 strokes)
       const asymEnvelope = Math.sin(Math.min(1, globalP) * Math.PI) * 0.45;
       const biasSign = this.rightPolish >= this.leftPolish ? 1 : -1;
 
@@ -267,13 +264,11 @@
         const uy = this.unitDirs[i * 3 + 1];
         const uz = this.unitDirs[i * 3 + 2];
 
-        // Polished side becomes smooth sooner; unpolished side retains slight bulge
         const sideFactor = 1 - ux * biasSign * asymEnvelope;
-        const localAmp = Math.max(0.012, Math.min(1.0, baseAmp * sideFactor));
+        const localAmp = Math.max(0.008, Math.min(1.0, baseAmp * sideFactor));
         const d = this.initialDisp[i] * localAmp;
         sumAbsAmp += Math.abs(d);
 
-        // Subtle CoM flatten on polished side during Stage B
         const asymShift = (globalP >= 0.32 && globalP < 0.92)
           ? (-ux * biasSign * asymEnvelope * 0.055 * R)
           : 0;
@@ -305,16 +300,21 @@
       }
       normAttr.needsUpdate = true;
 
-      // Wetness, roughness, and reflection evolution ("川の水面や石の濡れ感は反射と粗さの変化で表現")
+      // Wetness, roughness, reflection & wet-color chroma evolution (v2 spec: 0.92->0.05, 0.15->1.95)
       const wetProgress = Math.min(1, this.polishAccumulator / 15.5);
-      this.material.roughness = 0.86 - wetProgress * 0.78; // 0.86 (dry rough) -> 0.08 (wet mirror gloss)
-      this.material.metalness = 0.02 + wetProgress * 0.05;
-      this.material.bumpScale = 0.026 * (1 - wetProgress * 0.78);
-      this.material.envMapIntensity = 0.25 + wetProgress * 1.48;
+      this.material.roughness = 0.92 - wetProgress * 0.87;
+      this.material.metalness = 0.01 + wetProgress * 0.05;
+      this.material.bumpScale = 0.034 - wetProgress * 0.030;
+      this.material.envMapIntensity = 0.15 + wetProgress * 1.80;
 
       const dryCol = new THREE.Color(this.mineralDef.dryTintHex);
       const wetCol = new THREE.Color(this.mineralDef.wetTintHex);
-      this.material.color.copy(dryCol).lerp(wetCol, wetProgress * 0.75);
+      this.material.color.copy(dryCol).lerp(wetCol, wetProgress * 0.92);
+
+      // Amber agate internal honey translucency deepens as outer powdery crust is polished clear
+      if (this.mineralType === 'amber') {
+        this.material.emissiveIntensity = 0.04 + wetProgress * 0.14;
+      }
     }
 
     dispose() {
