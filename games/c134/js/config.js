@@ -1,5 +1,7 @@
 // ============================================================================
 // 『おだまり！カエル がっしょうだん』 (c134) — Core Configuration & OKLCH Palette
+// Expanded twilight dynamic range (deep abyss L=0.11 to luminous highlights)
+// & 5 distinct amphibian species profiles with morphometry, patterns, and pad hues
 // ============================================================================
 (function () {
   'use strict';
@@ -11,7 +13,7 @@
     STAGE_COUNT: 4           // 4段階の変化（1:ぷっくり → 2:からだ超え風船 → 3:隣を押しのける → 4:大解放早口ラッシュ／限界栓抜け）
   };
 
-  // Mechanism Simulation Parameters (機構シミュレーション法パラメータ)
+  // Mechanism Simulation Parameters (機構シミュレーション法パラメータ — 不変仕様)
   const MECHANISM_CONFIG = {
     BASE_CHEEK_RADIUS: 0.22,       // 平常時の基本ほっぺ球半径 (world units)
     CHEEK_INFLATION_RATE: 0.25,    // 膨張の速さ: 口閉じ中の実効平均膨張速度 (0.14連続膨張 + 拍ごとの音蓄積膨張 = 約0.25 world units/sec)
@@ -76,35 +78,44 @@
     return 'rgb(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ')';
   }
 
+  // High-contrast twilight waterside OKLCH palette
   const PALETTE = {
-    skyZenith: oklchToHexInt(0.20, 0.068, 264),
-    skyMid: oklchToHexInt(0.30, 0.082, 246),
-    skyHorizon: oklchToHexInt(0.42, 0.095, 212),
-    fogColor: oklchToHexInt(0.25, 0.062, 250),
-    moonLight: oklchToHexInt(0.88, 0.045, 235),
-    lanternGlow: oklchToHexInt(0.82, 0.165, 68),
-    waterDeep: oklchToHexInt(0.26, 0.085, 232),
-    lilyPadRich: oklchToHexInt(0.52, 0.145, 142),
-    lotusGold: oklchToHexInt(0.83, 0.175, 82),
-    starHigh: oklchToHexInt(0.88, 0.172, 88),
-    starHighAlt: oklchToHexInt(0.82, 0.148, 196),
-    orbLow: oklchToHexInt(0.73, 0.195, 46),
-    orbLowAlt: oklchToHexInt(0.67, 0.205, 338)
+    skyZenith: oklchToHexInt(0.12, 0.048, 262),
+    skyMid: oklchToHexInt(0.19, 0.058, 248),
+    skyHorizon: oklchToHexInt(0.28, 0.064, 224),
+    fogColor: oklchToHexInt(0.13, 0.042, 246),
+    moonLight: oklchToHexInt(0.89, 0.042, 232),
+    lanternGlow: oklchToHexInt(0.80, 0.178, 64),
+    waterDeep: oklchToHexInt(0.11, 0.046, 222),
+    waterShallow: oklchToHexInt(0.22, 0.062, 165),
+    lilyPadRich: oklchToHexInt(0.42, 0.142, 142),
+    lotusGold: oklchToHexInt(0.84, 0.175, 82),
+    starHigh: oklchToHexInt(0.90, 0.172, 88),
+    starHighAlt: oklchToHexInt(0.84, 0.148, 196),
+    orbLow: oklchToHexInt(0.75, 0.195, 46),
+    orbLowAlt: oklchToHexInt(0.68, 0.205, 338)
   };
 
+  // 5 Choir Frogs with distinct amphibian species patterns, body proportions, yaws & pad tints
   const FROG_PROFILES = [
     {
       id: 0,
       role: 'soprano',
+      patternType: 'TREE_FROG', // アマガエル風：鮮緑＋目元暗色帯＋滑らか艶肌
       scale: 0.78,
       baseMass: 0.80,
       anchorX: -4.70,
       anchorZ: 0.48,
+      yawRad: 0.24,
       accumulationType: 'STAR_MOTE',
-      skinOklch: [0.71, 0.185, 130],
-      bellyOklch: [0.85, 0.115, 106],
-      cheekOklch: [0.78, 0.155, 105],
-      ribbonOklch: [0.64, 0.205, 26],
+      skinOklch: [0.55, 0.188, 134],
+      spotOklch: [0.34, 0.115, 138],
+      bellyOklch: [0.80, 0.095, 108],
+      cheekOklch: [0.68, 0.165, 112],
+      ribbonOklch: [0.58, 0.205, 26],
+      padOklch: [0.46, 0.152, 136],
+      padRimOklch: [0.42, 0.110, 88],
+      morph: { torsoW: 0.92, torsoH: 1.05, headW: 0.96, snoutL: 0.94, eyeSize: 1.14, wartAmt: 0.08 },
       formantF1: 920,
       formantF2: 2250,
       waveform: 'triangle',
@@ -113,15 +124,21 @@
     {
       id: 1,
       role: 'alto',
+      patternType: 'MOSS_MOTTLED', // モリアオガエル風：深翠緑＋赤褐色・濃緑雲状斑
       scale: 0.89,
       baseMass: 0.94,
       anchorX: -2.35,
       anchorZ: -0.14,
+      yawRad: 0.11,
       accumulationType: 'STAR_MOTE',
-      skinOklch: [0.67, 0.170, 154],
-      bellyOklch: [0.83, 0.100, 120],
-      cheekOklch: [0.76, 0.148, 168],
-      ribbonOklch: [0.75, 0.175, 76],
+      skinOklch: [0.48, 0.168, 148],
+      spotOklch: [0.33, 0.095, 58],
+      bellyOklch: [0.77, 0.085, 116],
+      cheekOklch: [0.65, 0.155, 162],
+      ribbonOklch: [0.68, 0.165, 76],
+      padOklch: [0.40, 0.138, 146],
+      padRimOklch: [0.35, 0.095, 52],
+      morph: { torsoW: 0.97, torsoH: 1.02, headW: 1.00, snoutL: 1.00, eyeSize: 1.06, wartAmt: 0.22 },
       formantF1: 760,
       formantF2: 1850,
       waveform: 'triangle',
@@ -130,15 +147,21 @@
     {
       id: 2,
       role: 'tenor',
+      patternType: 'POND_STRIPE', // トノサマガエル風：王道緑＋淡緑の背中央縦筋＋濃緑対称斑
       scale: 1.00,
       baseMass: 1.10,
       anchorX: 0.0,
       anchorZ: -0.44,
+      yawRad: -0.04,
       accumulationType: 'STAR_MOTE',
-      skinOklch: [0.62, 0.175, 142],
-      bellyOklch: [0.80, 0.105, 112],
-      cheekOklch: [0.74, 0.155, 92],
-      ribbonOklch: [0.60, 0.210, 350],
+      skinOklch: [0.46, 0.172, 140],
+      spotOklch: [0.27, 0.092, 144],
+      bellyOklch: [0.75, 0.088, 110],
+      cheekOklch: [0.66, 0.162, 94],
+      ribbonOklch: [0.54, 0.205, 350],
+      padOklch: [0.43, 0.145, 140],
+      padRimOklch: [0.38, 0.108, 72],
+      morph: { torsoW: 1.00, torsoH: 1.00, headW: 1.02, snoutL: 1.04, eyeSize: 1.00, wartAmt: 0.30 },
       formantF1: 630,
       formantF2: 1480,
       waveform: 'sawtooth',
@@ -147,15 +170,21 @@
     {
       id: 3,
       role: 'baritone',
+      patternType: 'WARTY_OLIVE', // ダルマ・ツチガエル風：濃オリーブ青緑＋黒緑円斑＋明確なイボ凹凸
       scale: 1.14,
       baseMass: 1.32,
       anchorX: 2.35,
       anchorZ: -0.14,
+      yawRad: -0.13,
       accumulationType: 'SOUND_ORB',
-      skinOklch: [0.56, 0.148, 176],
-      bellyOklch: [0.76, 0.092, 142],
-      cheekOklch: [0.70, 0.165, 52],
-      ribbonOklch: [0.72, 0.175, 62],
+      skinOklch: [0.40, 0.138, 154],
+      spotOklch: [0.23, 0.072, 158],
+      bellyOklch: [0.70, 0.078, 122],
+      cheekOklch: [0.64, 0.172, 54],
+      ribbonOklch: [0.64, 0.168, 62],
+      padOklch: [0.37, 0.125, 150],
+      padRimOklch: [0.33, 0.098, 42],
+      morph: { torsoW: 1.10, torsoH: 0.94, headW: 1.10, snoutL: 0.98, eyeSize: 0.95, wartAmt: 0.68 },
       formantF1: 480,
       formantF2: 1120,
       waveform: 'sawtooth',
@@ -164,15 +193,21 @@
     {
       id: 4,
       role: 'bass',
+      patternType: 'BULLFROG', // ウシガエル風：重厚な暗苔オリーブ＋濃茶マーブル斑＋大鼓膜・広肩
       scale: 1.28,
       baseMass: 1.58,
       anchorX: 4.70,
       anchorZ: 0.48,
+      yawRad: -0.26,
       accumulationType: 'SOUND_ORB',
-      skinOklch: [0.50, 0.138, 126],
-      bellyOklch: [0.73, 0.098, 98],
-      cheekOklch: [0.68, 0.175, 342],
-      ribbonOklch: [0.54, 0.190, 306],
+      skinOklch: [0.35, 0.126, 130],
+      spotOklch: [0.21, 0.064, 96],
+      bellyOklch: [0.67, 0.082, 98],
+      cheekOklch: [0.61, 0.178, 344],
+      ribbonOklch: [0.48, 0.182, 306],
+      padOklch: [0.34, 0.118, 132],
+      padRimOklch: [0.31, 0.092, 34],
+      morph: { torsoW: 1.18, torsoH: 0.90, headW: 1.16, snoutL: 1.02, eyeSize: 0.92, wartAmt: 0.52 },
       formantF1: 350,
       formantF2: 860,
       waveform: 'sawtooth',
